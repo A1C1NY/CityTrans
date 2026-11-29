@@ -162,11 +162,30 @@ class LineQualityItem(AnalyticsSchema):
     max_stop_spacing_m: float | None = None
 
 
+class LineQualityGroupItem(AnalyticsSchema):
+    group_key: str
+    line_name: str
+    amap_type: str | None = None
+    city_code: str | None = None
+    direction_count: int
+    loop_flag: bool | None = None
+    avg_distance_km: float
+    avg_straight_distance_km: float | None = None
+    non_linear_ratio: float | None = None
+    max_non_linear_ratio: float | None = None
+    avg_stop_count: float
+    avg_stop_spacing_m: float | None = None
+    min_stop_spacing_m: float | None = None
+    max_stop_spacing_m: float | None = None
+    directions: list[LineQualityItem]
+
+
 class LineQualityResponse(AnalyticsSchema):
     data_source: Literal["database"] = "database"
     amap_type: str | None = None
     city_code: str | None = None
     total_lines: int
+    total_directions: int
     valid_ratio_lines: int
     excluded_loop_lines: int
     excluded_short_or_incomplete_lines: int
@@ -177,7 +196,7 @@ class LineQualityResponse(AnalyticsSchema):
     avg_stop_spacing_m: float | None = None
     ratio_buckets: list[BucketCountItem]
     spacing_buckets: list[BucketCountItem]
-    items: list[LineQualityItem]
+    items: list[LineQualityGroupItem]
 
 
 class ServiceCoverageHourItem(AnalyticsSchema):
@@ -192,6 +211,7 @@ class ServiceCoverageResponse(AnalyticsSchema):
     amap_type: str | None = None
     city_code: str | None = None
     total_lines: int
+    total_directions: int
     valid_time_lines: int
     missing_time_lines: int
     overnight_lines: int
@@ -206,6 +226,7 @@ class LineAttributesResponse(AnalyticsSchema):
     amap_type: str | None = None
     city_code: str | None = None
     total_lines: int
+    total_directions: int
     available_types: list[str]
     by_type: list[BucketCountItem]
     by_company: list[BucketCountItem]

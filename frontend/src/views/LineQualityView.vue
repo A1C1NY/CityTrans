@@ -83,11 +83,58 @@
           <EChart v-if="detour.chartOption" :option="detour.chartOption" :height="detour.chartHeight" />
         </template>
         <template #table>
-          <DataTable v-if="detour.rows.length" :columns="detourColumns" :rows="detour.rows">
+          <DataTable
+            v-if="detour.rows.length"
+            expandable
+            row-key="group_key"
+            :can-expand="canExpandGroup"
+            :columns="detourColumns"
+            :rows="detour.rows"
+          >
             <template #cell-line_name="{ row }">
-              <button class="link-btn" type="button" @click="openLine(row.line_id)">
-                {{ row.line_name }}
-              </button>
+              <span class="line-name-cell">
+                <button
+                  v-if="row.direction_count === 1"
+                  class="link-btn"
+                  type="button"
+                  @click.stop="openLine(row.directions[0].line_id)"
+                >
+                  {{ row.line_name }}
+                </button>
+                <template v-else>
+                  <strong class="group-title">{{ row.line_name }}</strong>
+                  <span class="badge badge-blue">{{ row.direction_count }} 个方向</span>
+                </template>
+              </span>
+            </template>
+
+            <template #expanded="{ row }">
+              <table class="sub-table">
+                <thead>
+                  <tr>
+                    <th>运行方向</th>
+                    <th class="num-col">全程里程 (km)</th>
+                    <th class="num-col">直线距离 (km)</th>
+                    <th class="num-col">非直线系数</th>
+                    <th class="num-col">站点数</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="dir in row.directions" :key="dir.line_id">
+                    <td>
+                      <button class="link-btn" type="button" @click.stop="openLine(dir.line_id)">
+                        {{ dir.start_stop_name || '—' }} → {{ dir.end_stop_name || '—' }}
+                      </button>
+                    </td>
+                    <td class="num-col">{{ dir.distance_km }}</td>
+                    <td class="num-col">{{ dir.straight_distance_km != null ? dir.straight_distance_km : '—' }}</td>
+                    <td class="num-col">
+                      {{ dir.non_linear_ratio != null ? dir.non_linear_ratio.toFixed(2) : (dir.loop_flag ? '环线不计' : '—') }}
+                    </td>
+                    <td class="num-col">{{ dir.stop_count }}</td>
+                  </tr>
+                </tbody>
+              </table>
             </template>
           </DataTable>
         </template>
@@ -143,11 +190,58 @@
           <EChart v-if="spacing.chartOption" :option="spacing.chartOption" :height="spacing.chartHeight" />
         </template>
         <template #table>
-          <DataTable v-if="spacing.rows.length" :columns="spacingColumns" :rows="spacing.rows">
+          <DataTable
+            v-if="spacing.rows.length"
+            expandable
+            row-key="group_key"
+            :can-expand="canExpandGroup"
+            :columns="spacingColumns"
+            :rows="spacing.rows"
+          >
             <template #cell-line_name="{ row }">
-              <button class="link-btn" type="button" @click="openLine(row.line_id)">
-                {{ row.line_name }}
-              </button>
+              <span class="line-name-cell">
+                <button
+                  v-if="row.direction_count === 1"
+                  class="link-btn"
+                  type="button"
+                  @click.stop="openLine(row.directions[0].line_id)"
+                >
+                  {{ row.line_name }}
+                </button>
+                <template v-else>
+                  <strong class="group-title">{{ row.line_name }}</strong>
+                  <span class="badge badge-blue">{{ row.direction_count }} 个方向</span>
+                </template>
+              </span>
+            </template>
+
+            <template #expanded="{ row }">
+              <table class="sub-table">
+                <thead>
+                  <tr>
+                    <th>运行方向</th>
+                    <th class="num-col">站点数</th>
+                    <th class="num-col">全程里程 (km)</th>
+                    <th class="num-col">平均站距 (m)</th>
+                    <th class="num-col">最小相邻 (m)</th>
+                    <th class="num-col">最大相邻 (m)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="dir in row.directions" :key="dir.line_id">
+                    <td>
+                      <button class="link-btn" type="button" @click.stop="openLine(dir.line_id)">
+                        {{ dir.start_stop_name || '—' }} → {{ dir.end_stop_name || '—' }}
+                      </button>
+                    </td>
+                    <td class="num-col">{{ dir.stop_count }}</td>
+                    <td class="num-col">{{ dir.distance_km }}</td>
+                    <td class="num-col">{{ dir.avg_stop_spacing_m != null ? Math.round(dir.avg_stop_spacing_m) : '—' }}</td>
+                    <td class="num-col">{{ dir.min_stop_spacing_m != null ? Math.round(dir.min_stop_spacing_m) : '—' }}</td>
+                    <td class="num-col">{{ dir.max_stop_spacing_m != null ? Math.round(dir.max_stop_spacing_m) : '—' }}</td>
+                  </tr>
+                </tbody>
+              </table>
             </template>
           </DataTable>
         </template>
@@ -373,19 +467,18 @@ export default {
       return [
         { key: 'rank', label: '排名', width: '68px' },
         { key: 'line_name', label: '线路名称' },
-        { key: 'direction_label', label: '起终点' },
-        { key: 'distance_km', label: '全程里程 (km)', align: 'right', mono: true },
-        { key: 'straight_distance_km', label: '直线距离 (km)', align: 'right', mono: true },
-        { key: 'non_linear_ratio_label', label: '非直线系数', align: 'right', mono: true },
-        { key: 'stop_count', label: '站点数', align: 'right', mono: true }
+        { key: 'avg_distance_km', label: '平均里程 (km)', align: 'right', mono: true },
+        { key: 'avg_straight_distance_km', label: '平均直距 (km)', align: 'right', mono: true },
+        { key: 'non_linear_ratio_label', label: '平均非直线系数', align: 'right', mono: true },
+        { key: 'avg_stop_count', label: '平均站数', align: 'right', mono: true }
       ];
     },
     spacingColumns() {
       return [
         { key: 'rank', label: '排名', width: '68px' },
         { key: 'line_name', label: '线路名称' },
-        { key: 'stop_count', label: '站点数', align: 'right', mono: true },
-        { key: 'distance_km', label: '全程里程 (km)', align: 'right', mono: true },
+        { key: 'avg_stop_count', label: '平均站数', align: 'right', mono: true },
+        { key: 'avg_distance_km', label: '平均里程 (km)', align: 'right', mono: true },
         { key: 'avg_spacing_label', label: '平均站距 (m)', align: 'right', mono: true },
         { key: 'min_spacing_label', label: '最小相邻 (m)', align: 'right', mono: true },
         { key: 'max_spacing_label', label: '最大相邻 (m)', align: 'right', mono: true }
@@ -420,6 +513,9 @@ export default {
     this.loadAll();
   },
   methods: {
+    canExpandGroup(row) {
+      return Boolean(row && row.directions && row.directions.length > 1);
+    },
     openLine(id) {
       this.lineModal = { visible: true, id };
     },
@@ -483,17 +579,28 @@ export default {
         panel.kpi = {
           avgRatio: data.avg_non_linear_ratio != null ? data.avg_non_linear_ratio.toFixed(2) : '—',
           highDetour: `${data.high_detour_line_count} 条 (${(data.high_detour_share * 100).toFixed(1)}%)`,
-          validRatio: `${data.valid_ratio_lines} / ${data.total_lines}`,
+          validRatio: `${data.valid_ratio_lines} / ${data.total_lines} 条 (${data.total_directions} 方向)`,
           excluded: `${data.excluded_loop_lines} 环线 / ${data.excluded_short_or_incomplete_lines} 其他`
         };
-        panel.rows = items.map((item, idx) => ({
-          ...item,
-          rank: idx + 1,
-          direction_label: `${item.start_stop_name || '—'} → ${item.end_stop_name || '—'}`,
-          non_linear_ratio_label: item.non_linear_ratio != null
-            ? item.non_linear_ratio.toFixed(2)
-            : (item.loop_flag ? '环线不计' : '—')
-        }));
+        panel.rows = items.map((item, idx) => {
+          let ratioLabel = item.loop_flag ? '环线不计' : '—';
+          if (item.non_linear_ratio != null) {
+            ratioLabel = item.non_linear_ratio.toFixed(2);
+            if (
+              item.direction_count > 1
+              && item.max_non_linear_ratio != null
+              && item.max_non_linear_ratio !== item.non_linear_ratio
+            ) {
+              ratioLabel += ` (最高 ${item.max_non_linear_ratio.toFixed(2)})`;
+            }
+          }
+          return {
+            ...item,
+            rank: idx + 1,
+            avg_straight_distance_km: item.avg_straight_distance_km != null ? item.avg_straight_distance_km : '—',
+            non_linear_ratio_label: ratioLabel
+          };
+        });
 
         const chartItems = items.filter((item) => item.non_linear_ratio != null);
         if (!chartItems.length) {
@@ -510,10 +617,13 @@ export default {
             axisPointer: { type: 'shadow' },
             formatter: (params) => {
               const row = chartItems[params[0].dataIndex];
-              return `${row.amap_name || row.line_name}<br>`
-                + `非直线系数：<b>${row.non_linear_ratio.toFixed(2)}</b><br>`
-                + `全程里程：${row.distance_km} km · 直线距离：${row.straight_distance_km} km<br>`
-                + `站点数：${row.stop_count}`;
+              const maxLine = row.direction_count > 1 && row.max_non_linear_ratio != null
+                ? `（最高方向 ${row.max_non_linear_ratio.toFixed(2)}）`
+                : '';
+              return `${row.line_name}（${row.direction_count} 个方向）<br>`
+                + `平均非直线系数：<b>${row.non_linear_ratio.toFixed(2)}</b>${maxLine}<br>`
+                + `平均里程：${row.avg_distance_km} km · 平均直距：${row.avg_straight_distance_km} km<br>`
+                + `平均站数：${row.avg_stop_count}`;
             }
           },
           xAxis: {
@@ -527,7 +637,9 @@ export default {
           yAxis: {
             type: 'category',
             inverse: true,
-            data: chartItems.map((item) => `${item.line_name} (${item.end_stop_name || '单向'})`),
+            data: chartItems.map((item) => (
+              item.direction_count > 1 ? `${item.line_name} (${item.direction_count}方向)` : item.line_name
+            )),
             axisLabel: { width: 200, overflow: 'truncate', color: '#475467' },
             axisTick: { show: false },
             axisLine: { lineStyle: { color: '#d0d5dd' } }
@@ -591,7 +703,7 @@ export default {
         const spacings = chartItems.map((item) => item.avg_stop_spacing_m);
         panel.kpi = {
           avgSpacing: data.avg_stop_spacing_m != null ? `${Math.round(data.avg_stop_spacing_m)} m` : '—',
-          validCount: `${data.valid_spacing_lines} / ${data.total_lines}`,
+          validCount: `${data.valid_spacing_lines} / ${data.total_lines} 条 (${data.total_directions} 方向)`,
           maxAvg: `${Math.round(Math.max(...spacings))} m`,
           minAvg: `${Math.round(Math.min(...spacings))} m`
         };
@@ -612,10 +724,10 @@ export default {
             axisPointer: { type: 'shadow' },
             formatter: (params) => {
               const row = chartItems[params[0].dataIndex];
-              return `${row.amap_name || row.line_name}<br>`
+              return `${row.line_name}（${row.direction_count} 个方向）<br>`
                 + `平均站距：<b>${Math.round(row.avg_stop_spacing_m)} m</b><br>`
-                + `相邻最小 / 最大：${Math.round(row.min_stop_spacing_m)} m / ${Math.round(row.max_stop_spacing_m)} m<br>`
-                + `站点数：${row.stop_count} · 里程：${row.distance_km} km`;
+                + `全方向最小 / 最大相邻：${Math.round(row.min_stop_spacing_m)} m / ${Math.round(row.max_stop_spacing_m)} m<br>`
+                + `平均站数：${row.avg_stop_count} · 平均里程：${row.avg_distance_km} km`;
             }
           },
           xAxis: {
@@ -629,7 +741,9 @@ export default {
           yAxis: {
             type: 'category',
             inverse: true,
-            data: chartItems.map((item) => `${item.line_name} (${item.end_stop_name || '单向'})`),
+            data: chartItems.map((item) => (
+              item.direction_count > 1 ? `${item.line_name} (${item.direction_count}方向)` : item.line_name
+            )),
             axisLabel: { width: 200, overflow: 'truncate', color: '#475467' },
             axisTick: { show: false },
             axisLine: { lineStyle: { color: '#d0d5dd' } }
@@ -658,8 +772,8 @@ export default {
       try {
         const params = this.buildTypeParams();
         const data = await apiRequest(`/analytics/lines/service-coverage?${params}`);
-        panel.notice = `有效首末班样本：${data.valid_time_lines} / ${data.total_lines} 条`
-          + `（缺失首末班 ${data.missing_time_lines} 条未计入，跨午夜夜宵线 ${data.overnight_lines} 条）`;
+        panel.notice = `有效首末班样本：${data.valid_time_lines} / ${data.total_lines} 条物理线路`
+          + `（共 ${data.total_directions} 个方向；缺失 ${data.missing_time_lines} 条未计入，跨午夜夜宵线 ${data.overnight_lines} 条）`;
         if (!data.valid_time_lines) {
           panel.state = 'empty';
           panel.message = '当前筛选下的线路均缺少首末班时间';
@@ -858,7 +972,7 @@ export default {
           (i) => i.label !== '未标注' && i.label !== '其他公司'
         );
         panel.kpi = {
-          totalLines: `${data.total_lines} 条`,
+          totalLines: `${data.total_lines} 条 (${data.total_directions} 方向)`,
           tieredFare: tiered ? `${tiered.count} 条 (${(tiered.share * 100).toFixed(1)}%)` : '0 条',
           loopInfo: loop ? `${loop.count} 条 (${(loop.share * 100).toFixed(1)}%)` : '0 条',
           topCompany: namedCompany ? `${namedCompany.label} (${namedCompany.count})` : '—'
@@ -1034,6 +1148,52 @@ export default {
 
 .link-btn:hover {
   text-decoration: underline;
+}
+
+.line-name-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.group-title {
+  font-weight: 600;
+  color: var(--ink-900);
+}
+
+.sub-table {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid var(--ink-200);
+  border-left: 3px solid var(--blue-500);
+  border-radius: var(--radius-xs);
+  background: var(--white);
+  font-size: 12.5px;
+}
+
+.sub-table th {
+  padding: 7px 12px;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-500);
+  background: var(--ink-50);
+  border-bottom: 1px solid var(--ink-200);
+}
+
+.sub-table td {
+  padding: 8px 12px;
+  color: var(--ink-700);
+  border-bottom: 1px solid var(--ink-100);
+}
+
+.sub-table tr:last-child td {
+  border-bottom: none;
+}
+
+.sub-table .num-col {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .spinner-light {
