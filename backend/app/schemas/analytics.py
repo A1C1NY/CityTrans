@@ -5,9 +5,10 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-HeatmapMetric = Literal["stop_density", "line_density"]
+HeatmapMetric = Literal["stop_density", "line_density", "stop_view_heat"]
 DistributionBucket = Literal["hour", "day", "weekday_hour"]
 ActorScope = Literal["passenger", "all"]
+TargetType = Literal["stop", "line"]
 
 
 class AnalyticsSchema(BaseModel):
@@ -70,3 +71,59 @@ class LineViewDistributionResponse(AnalyticsSchema):
     bucket: DistributionBucket
     actor_scope: ActorScope
     items: list[DistributionItem]
+
+
+class EntryPointItem(AnalyticsSchema):
+    entry_point: str
+    detail_view_count: int
+    unique_user_count: int
+    share: float
+
+
+class EntryPointDistributionResponse(AnalyticsSchema):
+    data_source: Literal["database"] = "database"
+    target_type: TargetType
+    actor_scope: ActorScope
+    total_views: int
+    items: list[EntryPointItem]
+
+
+class FavoriteConversionItem(AnalyticsSchema):
+    target_id: int
+    target_name: str
+    detail_view_count: int
+    unique_viewer_count: int
+    favorite_count: int
+    favorited_viewer_count: int
+    conversion_rate: float
+
+
+class FavoriteConversionResponse(AnalyticsSchema):
+    data_source: Literal["database"] = "database"
+    target_type: TargetType
+    actor_scope: ActorScope
+    total_views: int
+    total_favorites: int
+    items: list[FavoriteConversionItem]
+
+
+class WeekdayWeekendHourItem(AnalyticsSchema):
+    hour: int
+    weekday_views: int
+    weekend_views: int
+    weekday_avg: float
+    weekend_avg: float
+
+
+class WeekdayWeekendResponse(AnalyticsSchema):
+    data_source: Literal["database"] = "database"
+    target_type: TargetType
+    target_name: str | None = None
+    actor_scope: ActorScope
+    weekday_days: int
+    weekend_days: int
+    weekday_total_views: int
+    weekend_total_views: int
+    weekday_daily_avg: float
+    weekend_daily_avg: float
+    items: list[WeekdayWeekendHourItem]

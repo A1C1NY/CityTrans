@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from app.core.security import hash_password
 from app.core.time import now_shanghai, to_mysql_datetime
 from app.db.session import session_scope
-from app.models.account import LineViewEvent, StopViewEvent, User
+from app.models.account import FavoriteLine, FavoriteStop, LineViewEvent, StopViewEvent, User
 from app.models.transit import BusLine, BusLineStop, BusStop
 
 SIM_PREFIX = "sim_"
@@ -46,6 +46,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--line-events", type=int, default=20000, help="线路详情事件数")
     parser.add_argument("--stop-events", type=int, default=20000, help="站点详情事件数")
     parser.add_argument("--users", type=int, default=30, help="模拟乘客账号数")
+    parser.add_argument(
+        "--favorites-per-user",
+        type=int,
+        default=8,
+        help="每个模拟乘客大约生成的收藏站点/线路数（0 表示不生成收藏）",
+    )
     parser.add_argument("--zipf", type=float, default=1.1, help="热度长尾指数，越大越集中")
     parser.add_argument("--seed", type=int, default=None, help="随机种子，固定后结果可复现")
     parser.add_argument("--dry-run", action="store_true", help="只打印摘要，不写库")
@@ -66,17 +72,21 @@ def _window(days: int) -> tuple[datetime, datetime]:
     return to_mysql_datetime(start), to_mysql_datetime(now)
 
 
-def clear_simulated(session: Session, start: datetime, end: datetime) -> tuple[int, int]:
+def clear_simulated(session: Session, start: datetime, end: datetime) -> tuple[int, int, int, int]:
     sim_user_ids = select(User.id).where(User.username.like(f"{SIM_PREFIX}%"))
-    counts = []
+    view_counts = []
     for model in (LineViewEvent, StopViewEvent):
         condition = or_(
             model.user_id.in_(sim_user_ids),
             (model.user_id.is_(None)) & (model.viewed_at >= start) & (model.viewed_at <= end),
         )
         result = session.execute(delete(model).where(condition))
-        counts.append(result.rowcount)
-    return counts[0], counts[1]
+        view_counts.append(result.rowcount)
+    fav_counts = []
+    for fav_model in (FavoriteLine, FavoriteStop):
+        result = session.execute(delete(fav_model).where(fav_model.user_id.in_(sim_user_ids)))
+        fav_counts.append(result.rowcount)
+    return view_counts[0], view_counts[1], fav_counts[0], fav_counts[1]
 
 
 def _zipf_weights(ids: list[int], exponent: float, rng: random.Random) -> dict[int, float]:
@@ -179,6 +189,60 @@ def _generate(
     return rows
 
 
+def _generate_favorites(
+    view_rows: list[dict],
+    *,
+    target_key: str,
+    profiles: dict[int, str],
+    passenger_ids: list[int],
+    favorites_per_user: int,
+    rng: random.Random,
+    existing_pairs: set[tuple[int, int]] | None = None,
+) -> list[dict]:
+    if favorites_per_user <= 0 or not passenger_ids:
+        return []
+
+    passenger_set = set(passenger_ids)
+    seen_existing = existing_pairs or set()
+    user_targets: dict[int, dict[int, datetime]] = defaultdict(dict)
+    for row in view_rows:
+        uid = row["user_id"]
+        if uid not in passenger_set:
+            continue
+        tid = row[target_key]
+        if (uid, tid) in seen_existing:
+            continue
+        viewed_at = row["viewed_at"]
+        prev = user_targets[uid].get(tid)
+        if prev is None or viewed_at < prev:
+            user_targets[uid][tid] = viewed_at
+
+    # Target-level stickiness factor creates realistic variance in conversion rates across targets.
+    target_affinity = {
+        tid: (3.0 if profile == "commute" else 1.0) * rng.uniform(0.35, 1.8)
+        for tid, profile in profiles.items()
+    }
+
+    favorites: list[dict] = []
+    min_k = max(1, favorites_per_user // 2)
+    for uid in passenger_ids:
+        candidates = list(user_targets.get(uid, {}).items())
+        if not candidates:
+            continue
+        quota = min(len(candidates), rng.randint(min_k, favorites_per_user))
+        pool = list(candidates)
+        for _ in range(quota):
+            weights = [target_affinity.get(tid, 1.0) for tid, _dt in pool]
+            chosen_idx = rng.choices(range(len(pool)), weights=weights, k=1)[0]
+            tid, created_at = pool.pop(chosen_idx)
+            favorites.append({
+                "user_id": uid,
+                target_key: tid,
+                "created_at": created_at,
+            })
+    return favorites
+
+
 def _insert_batches(session: Session, model, rows: list[dict]) -> None:
     for i in range(0, len(rows), BATCH_SIZE):
         session.execute(insert(model), rows[i : i + BATCH_SIZE])
@@ -205,8 +269,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.clear:
         with session_scope() as session:
-            line_n, stop_n = clear_simulated(session, start, end)
-        print(f"已删除 line_view_events {line_n} 条、stop_view_events {stop_n} 条")
+            line_n, stop_n, fav_line_n, fav_stop_n = clear_simulated(session, start, end)
+        print(
+            f"已删除 line_view_events {line_n} 条、stop_view_events {stop_n} 条、"
+            f"favorite_lines {fav_line_n} 条、favorite_stops {fav_stop_n} 条"
+        )
         return 0
 
     with session_scope() as session:
@@ -252,9 +319,52 @@ def main(argv: list[str] | None = None) -> int:
             profiles=profiles_stop, entry_weights=STOP_ENTRY, **common,
         )
 
+        existing_fav_lines: set[tuple[int, int]] = set()
+        existing_fav_stops: set[tuple[int, int]] = set()
+        if not args.dry_run and args.no_clear_first and args.favorites_per_user > 0:
+            existing_fav_lines = {
+                (int(uid), int(lid))
+                for uid, lid in session.execute(
+                    select(FavoriteLine.user_id, FavoriteLine.line_id).where(
+                        FavoriteLine.user_id.in_(users["passenger"])
+                    )
+                )
+            }
+            existing_fav_stops = {
+                (int(uid), int(sid))
+                for uid, sid in session.execute(
+                    select(FavoriteStop.user_id, FavoriteStop.stop_id).where(
+                        FavoriteStop.user_id.in_(users["passenger"])
+                    )
+                )
+            }
+
+        fav_line_rows = _generate_favorites(
+            line_rows,
+            target_key="line_id",
+            profiles=profiles_line,
+            passenger_ids=users["passenger"],
+            favorites_per_user=args.favorites_per_user,
+            rng=rng,
+            existing_pairs=existing_fav_lines,
+        )
+        fav_stop_rows = _generate_favorites(
+            stop_rows,
+            target_key="stop_id",
+            profiles=profiles_stop,
+            passenger_ids=users["passenger"],
+            favorites_per_user=args.favorites_per_user,
+            rng=rng,
+            existing_pairs=existing_fav_stops,
+        )
+
         print(f"时间窗口: {start} ~ {end}（上海本地时间）")
         _summary("line", line_rows, "line_id")
         _summary("stop", stop_rows, "stop_id")
+        print(
+            f"[favorites] 生成 favorite_lines {len(fav_line_rows)} 条、"
+            f"favorite_stops {len(fav_stop_rows)} 条"
+        )
 
         if args.dry_run:
             print("dry-run：未写入数据库")
@@ -262,6 +372,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         _insert_batches(session, LineViewEvent, line_rows)
         _insert_batches(session, StopViewEvent, stop_rows)
+        if fav_line_rows:
+            _insert_batches(session, FavoriteLine, fav_line_rows)
+        if fav_stop_rows:
+            _insert_batches(session, FavoriteStop, fav_stop_rows)
     print("写入完成")
     return 0
 

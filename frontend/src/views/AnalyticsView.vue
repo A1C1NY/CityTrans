@@ -167,6 +167,250 @@
         </template>
       </ResultPanel>
     </section>
+
+    <!-- 入口来源分布 -->
+    <section v-show="activeTab === 'entryPoints'" class="panel">
+      <div class="control-bar card">
+        <label class="field">
+          <span class="field-label">对象类型</span>
+          <select v-model="entryPoints.targetType" class="select">
+            <option value="stop">车站</option>
+            <option value="line">线路</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">角色范围</span>
+          <select v-model="entryPoints.actorScope" class="select">
+            <option value="all">全部角色</option>
+            <option value="passenger">仅普通乘客</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">开始时间</span>
+          <input v-model="entryPoints.start" class="input" type="datetime-local" />
+        </label>
+        <label class="field">
+          <span class="field-label">结束时间</span>
+          <input v-model="entryPoints.end" class="input" type="datetime-local" />
+        </label>
+        <button class="btn btn-primary" :disabled="entryPoints.loading" @click="loadEntryPoints">
+          <span v-if="entryPoints.loading" class="spinner spinner-light" />
+          查询
+        </button>
+      </div>
+
+      <div v-if="entryPoints.state === 'ready'" class="kpi-strip">
+        <div class="kpi-card card">
+          <span class="kpi-label">区间总访问次数</span>
+          <strong class="kpi-value">{{ entryPoints.totalViews }}</strong>
+        </div>
+        <div class="kpi-card card">
+          <span class="kpi-label">主要入口</span>
+          <strong class="kpi-value">{{ entryPoints.topSource }}</strong>
+        </div>
+        <div class="kpi-card card">
+          <span class="kpi-label">主入口占比</span>
+          <strong class="kpi-value">{{ entryPoints.topShare }}</strong>
+        </div>
+      </div>
+
+      <ResultPanel
+        :state="entryPoints.state"
+        :message="entryPoints.message"
+        :view="entryPoints.view"
+        @update:view="entryPoints.view = $event"
+      >
+        <template #chart>
+          <EChart
+            v-if="entryPoints.chartOption"
+            :option="entryPoints.chartOption"
+            :height="entryPoints.chartHeight"
+          />
+        </template>
+        <template #table>
+          <DataTable
+            v-if="entryPoints.rows.length"
+            :columns="entryPointColumns"
+            :rows="entryPoints.rows"
+          />
+        </template>
+      </ResultPanel>
+    </section>
+
+    <!-- 收藏转化率 -->
+    <section v-show="activeTab === 'favoriteConversion'" class="panel">
+      <div class="control-bar card">
+        <label class="field">
+          <span class="field-label">对象类型</span>
+          <select v-model="favoriteConversion.targetType" class="select">
+            <option value="stop">车站</option>
+            <option value="line">线路</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">角色范围</span>
+          <select v-model="favoriteConversion.actorScope" class="select">
+            <option value="all">全部角色</option>
+            <option value="passenger">仅普通乘客</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">开始时间</span>
+          <input v-model="favoriteConversion.start" class="input" type="datetime-local" />
+        </label>
+        <label class="field">
+          <span class="field-label">结束时间</span>
+          <input v-model="favoriteConversion.end" class="input" type="datetime-local" />
+        </label>
+        <label class="field">
+          <span class="field-label">最低访问量</span>
+          <input
+            v-model.number="favoriteConversion.minViews"
+            class="input limit-input"
+            type="number"
+            min="1"
+            max="10000"
+          />
+        </label>
+        <label class="field">
+          <span class="field-label">数量</span>
+          <input
+            v-model.number="favoriteConversion.limit"
+            class="input limit-input"
+            type="number"
+            min="1"
+            max="100"
+          />
+        </label>
+        <button
+          class="btn btn-primary"
+          :disabled="favoriteConversion.loading"
+          @click="loadFavoriteConversion"
+        >
+          <span v-if="favoriteConversion.loading" class="spinner spinner-light" />
+          查询
+        </button>
+      </div>
+
+      <div v-if="favoriteConversion.state === 'ready'" class="kpi-strip">
+        <div class="kpi-card card">
+          <span class="kpi-label">区间总访问</span>
+          <strong class="kpi-value">{{ favoriteConversion.totalViews }}</strong>
+        </div>
+        <div class="kpi-card card">
+          <span class="kpi-label">当前总收藏</span>
+          <strong class="kpi-value">{{ favoriteConversion.totalFavorites }}</strong>
+        </div>
+        <div class="kpi-card card">
+          <span class="kpi-label">上榜最高转化率</span>
+          <strong class="kpi-value">{{ favoriteConversion.topRate }}</strong>
+        </div>
+      </div>
+
+      <ResultPanel
+        :state="favoriteConversion.state"
+        :message="favoriteConversion.message"
+        :view="favoriteConversion.view"
+        @update:view="favoriteConversion.view = $event"
+      >
+        <template #chart>
+          <EChart
+            v-if="favoriteConversion.chartOption"
+            :option="favoriteConversion.chartOption"
+            :height="favoriteConversion.chartHeight"
+          />
+        </template>
+        <template #table>
+          <DataTable
+            v-if="favoriteConversion.rows.length"
+            :columns="favoriteConversionColumns"
+            :rows="favoriteConversion.rows"
+          />
+        </template>
+      </ResultPanel>
+    </section>
+
+    <!-- 工作日 vs 周末对比 -->
+    <section v-show="activeTab === 'weekdayWeekend'" class="panel">
+      <div class="control-bar card">
+        <label class="field">
+          <span class="field-label">对象类型</span>
+          <select v-model="weekdayWeekend.targetType" class="select">
+            <option value="stop">车站</option>
+            <option value="line">线路</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">名称（可选）</span>
+          <input
+            v-model.trim="weekdayWeekend.targetName"
+            class="input name-input"
+            type="text"
+            :placeholder="weekdayWeekend.targetType === 'stop' ? '留空统计全部车站' : '留空统计全部线路'"
+          />
+        </label>
+        <label class="field">
+          <span class="field-label">角色范围</span>
+          <select v-model="weekdayWeekend.actorScope" class="select">
+            <option value="all">全部角色</option>
+            <option value="passenger">仅普通乘客</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">开始时间</span>
+          <input v-model="weekdayWeekend.start" class="input" type="datetime-local" />
+        </label>
+        <label class="field">
+          <span class="field-label">结束时间</span>
+          <input v-model="weekdayWeekend.end" class="input" type="datetime-local" />
+        </label>
+        <button
+          class="btn btn-primary"
+          :disabled="weekdayWeekend.loading"
+          @click="loadWeekdayWeekend"
+        >
+          <span v-if="weekdayWeekend.loading" class="spinner spinner-light" />
+          查询
+        </button>
+      </div>
+
+      <div v-if="weekdayWeekend.state === 'ready'" class="kpi-strip">
+        <div class="kpi-card card">
+          <span class="kpi-label">工作日日均（{{ weekdayWeekend.weekdayDays }} 天 / 共 {{ weekdayWeekend.weekdayTotal }} 次）</span>
+          <strong class="kpi-value">{{ weekdayWeekend.weekdayDailyAvg }}</strong>
+        </div>
+        <div class="kpi-card card">
+          <span class="kpi-label">周末日均（{{ weekdayWeekend.weekendDays }} 天 / 共 {{ weekdayWeekend.weekendTotal }} 次）</span>
+          <strong class="kpi-value">{{ weekdayWeekend.weekendDailyAvg }}</strong>
+        </div>
+        <div class="kpi-card card">
+          <span class="kpi-label">工作日 / 周末日均比</span>
+          <strong class="kpi-value">{{ weekdayWeekend.ratioLabel }}</strong>
+        </div>
+      </div>
+
+      <ResultPanel
+        :state="weekdayWeekend.state"
+        :message="weekdayWeekend.message"
+        :view="weekdayWeekend.view"
+        @update:view="weekdayWeekend.view = $event"
+      >
+        <template #chart>
+          <EChart
+            v-if="weekdayWeekend.chartOption"
+            :option="weekdayWeekend.chartOption"
+            :height="weekdayWeekend.chartHeight"
+          />
+        </template>
+        <template #table>
+          <DataTable
+            v-if="weekdayWeekend.rows.length"
+            :columns="weekdayWeekendColumns"
+            :rows="weekdayWeekend.rows"
+          />
+        </template>
+      </ResultPanel>
+    </section>
   </div>
 </template>
 
@@ -179,7 +423,15 @@ import { notify } from '../stores/toast';
 
 const BLUE = '#1f6fc4';
 const BLUE_DARK = '#175a9f';
+const AMBER = '#e67e22';
 const GRID_LINE = '#eef1f5';
+const ENTRY_LABELS = {
+  search: '名称搜索',
+  line_map: '线路地图点击',
+  favorite: '我的收藏',
+  direct: '直接访问'
+};
+const ENTRY_COLORS = ['#1f6fc4', '#0e9f6e', '#e67e22', '#7c3aed'];
 
 function formatLocalDateTime(date) {
   const pad = (value) => String(value).padStart(2, '0');
@@ -234,6 +486,40 @@ export default {
         targetType: 'stop',
         targetName: '',
         bucket: 'hour'
+      }),
+      entryPoints: createPanelState({
+        start: range.start,
+        end: range.end,
+        targetType: 'stop',
+        actorScope: 'all',
+        totalViews: 0,
+        topSource: '—',
+        topShare: '0%'
+      }),
+      favoriteConversion: createPanelState({
+        start: range.start,
+        end: range.end,
+        targetType: 'stop',
+        actorScope: 'all',
+        minViews: 1,
+        limit: 20,
+        totalViews: 0,
+        totalFavorites: 0,
+        topRate: '0%'
+      }),
+      weekdayWeekend: createPanelState({
+        start: range.start,
+        end: range.end,
+        targetType: 'stop',
+        targetName: '',
+        actorScope: 'all',
+        weekdayDays: 0,
+        weekendDays: 0,
+        weekdayTotal: 0,
+        weekendTotal: 0,
+        weekdayDailyAvg: 0,
+        weekendDailyAvg: 0,
+        ratioLabel: '—'
       })
     };
   },
@@ -242,7 +528,38 @@ export default {
       return [
         { key: 'popularity', label: '站点访问排行' },
         { key: 'linePopularity', label: '线路访问排行' },
-        { key: 'distribution', label: '访问时间分布' }
+        { key: 'distribution', label: '访问时间分布' },
+        { key: 'entryPoints', label: '入口来源分布' },
+        { key: 'favoriteConversion', label: '收藏转化率' },
+        { key: 'weekdayWeekend', label: '工作日 vs 周末' }
+      ];
+    },
+    entryPointColumns() {
+      return [
+        { key: 'label', label: '入口来源' },
+        { key: 'detail_view_count', label: '访问次数', align: 'right', mono: true },
+        { key: 'unique_user_count', label: '独立登录用户', align: 'right', mono: true },
+        { key: 'share_pct', label: '占比', align: 'right', mono: true }
+      ];
+    },
+    favoriteConversionColumns() {
+      return [
+        { key: 'rank', label: '排名', width: '72px' },
+        { key: 'target_name', label: '名称' },
+        { key: 'detail_view_count', label: '访问次数', align: 'right', mono: true },
+        { key: 'unique_viewer_count', label: '独立登录访客', align: 'right', mono: true },
+        { key: 'favorited_viewer_count', label: '已收藏访客', align: 'right', mono: true },
+        { key: 'favorite_count', label: '总收藏数', align: 'right', mono: true },
+        { key: 'conversion_pct', label: '收藏转化率', align: 'right', mono: true }
+      ];
+    },
+    weekdayWeekendColumns() {
+      return [
+        { key: 'hour_label', label: '时段', mono: true },
+        { key: 'weekday_views', label: '工作日总访问', align: 'right', mono: true },
+        { key: 'weekday_avg', label: '工作日日均', align: 'right', mono: true },
+        { key: 'weekend_views', label: '周末总访问', align: 'right', mono: true },
+        { key: 'weekend_avg', label: '周末日均', align: 'right', mono: true }
       ];
     },
     distributionColumns() {
@@ -482,6 +799,233 @@ export default {
         }]
       };
       panel.chartHeight = 420;
+    },
+    async loadEntryPoints() {
+      const panel = this.entryPoints;
+      this.setLoading(panel);
+      try {
+        const params = new URLSearchParams({
+          target_type: panel.targetType,
+          actor_scope: panel.actorScope
+        });
+        if (panel.start) params.append('start_at', panel.start);
+        if (panel.end) params.append('end_at', panel.end);
+        const data = await apiRequest(`/analytics/entry-points?${params}`);
+        const items = data.items || [];
+        if (!data.total_views || !items.length) {
+          this.setEmpty(panel);
+          return;
+        }
+        panel.state = 'ready';
+        panel.totalViews = data.total_views;
+        const rows = items.map((item) => ({
+          ...item,
+          label: ENTRY_LABELS[item.entry_point] || item.entry_point,
+          share_pct: `${(item.share * 100).toFixed(1)}%`
+        }));
+        panel.rows = rows;
+        panel.topSource = rows[0]?.label || '—';
+        panel.topShare = rows[0]?.share_pct || '0%';
+        panel.chartHeight = 420;
+        panel.chartOption = {
+          color: ENTRY_COLORS,
+          tooltip: {
+            trigger: 'item',
+            formatter: (param) => {
+              const row = param.data.raw;
+              return `${param.name}<br>访问次数：${row.detail_view_count}<br>`
+                + `独立登录用户：${row.unique_user_count}<br>占比：${row.share_pct}`;
+            }
+          },
+          legend: { bottom: 8, left: 'center', textStyle: { color: '#475467' } },
+          series: [{
+            name: '入口来源',
+            type: 'pie',
+            radius: ['42%', '70%'],
+            center: ['50%', '45%'],
+            itemStyle: { borderColor: '#fff', borderWidth: 2 },
+            label: {
+              formatter: '{b}\n{d}%',
+              color: '#344054'
+            },
+            data: rows.map((row) => ({
+              name: row.label,
+              value: row.detail_view_count,
+              raw: row
+            }))
+          }]
+        };
+      } catch (error) {
+        this.setError(panel);
+      } finally {
+        panel.loading = false;
+      }
+    },
+    async loadFavoriteConversion() {
+      const panel = this.favoriteConversion;
+      this.setLoading(panel);
+      try {
+        const params = new URLSearchParams({
+          target_type: panel.targetType,
+          actor_scope: panel.actorScope,
+          limit: String(panel.limit || 20),
+          min_views: String(panel.minViews || 1)
+        });
+        if (panel.start) params.append('start_at', panel.start);
+        if (panel.end) params.append('end_at', panel.end);
+        const data = await apiRequest(`/analytics/favorite-conversion?${params}`);
+        const items = data.items || [];
+        if (!items.length) {
+          this.setEmpty(panel);
+          return;
+        }
+        panel.state = 'ready';
+        panel.totalViews = data.total_views ?? 0;
+        panel.totalFavorites = data.total_favorites ?? 0;
+        const rows = items.map((item, index) => ({
+          ...item,
+          rank: index + 1,
+          conversion_pct: `${(item.conversion_rate * 100).toFixed(1)}%`
+        }));
+        panel.rows = rows;
+        panel.topRate = rows[0]?.conversion_pct || '0%';
+        panel.chartHeight = Math.max(420, rows.length * 34 + 90);
+        panel.chartOption = {
+          color: [BLUE],
+          grid: { top: 24, right: 80, bottom: 36, left: 24, containLabel: true },
+          tooltip: {
+            trigger: 'axis',
+            axisPointer: { type: 'shadow' },
+            formatter: (params) => {
+              const row = rows[params[0].dataIndex];
+              return `${row.target_name}<br>`
+                + `收藏转化率：${row.conversion_pct}<br>`
+                + `已收藏访客 / 独立登录访客：${row.favorited_viewer_count} / ${row.unique_viewer_count}<br>`
+                + `总收藏数：${row.favorite_count} · 总访问次数：${row.detail_view_count}`;
+            }
+          },
+          xAxis: {
+            type: 'value',
+            min: 0,
+            max: 100,
+            name: '转化率 (%)',
+            nameTextStyle: { color: '#667085' },
+            axisLabel: { color: '#667085', formatter: '{value}%' },
+            axisLine: { lineStyle: { color: '#d0d5dd' } },
+            splitLine: { lineStyle: { color: GRID_LINE } }
+          },
+          yAxis: {
+            type: 'category',
+            inverse: true,
+            data: rows.map((row) => row.target_name),
+            axisLabel: { width: 180, overflow: 'truncate', color: '#475467' },
+            axisTick: { show: false },
+            axisLine: { lineStyle: { color: '#d0d5dd' } }
+          },
+          series: [{
+            type: 'bar',
+            data: rows.map((row) => Number((row.conversion_rate * 100).toFixed(1))),
+            barMaxWidth: 22,
+            itemStyle: { color: BLUE, borderRadius: [0, 3, 3, 0] },
+            label: { show: true, position: 'right', color: '#475467', formatter: '{c}%' },
+            emphasis: { itemStyle: { color: BLUE_DARK } }
+          }]
+        };
+      } catch (error) {
+        this.setError(panel);
+      } finally {
+        panel.loading = false;
+      }
+    },
+    async loadWeekdayWeekend() {
+      const panel = this.weekdayWeekend;
+      this.setLoading(panel);
+      try {
+        const params = new URLSearchParams({
+          target_type: panel.targetType,
+          actor_scope: panel.actorScope
+        });
+        if (panel.start) params.append('start_at', panel.start);
+        if (panel.end) params.append('end_at', panel.end);
+        if (panel.targetName) params.append('name', panel.targetName);
+        const data = await apiRequest(`/analytics/weekday-weekend?${params}`);
+        const items = data.items || [];
+        if (!items.length || ((data.weekday_total_views || 0) === 0 && (data.weekend_total_views || 0) === 0)) {
+          this.setEmpty(panel);
+          return;
+        }
+        panel.state = 'ready';
+        panel.weekdayDays = data.weekday_days ?? 0;
+        panel.weekendDays = data.weekend_days ?? 0;
+        panel.weekdayTotal = data.weekday_total_views ?? 0;
+        panel.weekendTotal = data.weekend_total_views ?? 0;
+        panel.weekdayDailyAvg = data.weekday_daily_avg ?? 0;
+        panel.weekendDailyAvg = data.weekend_daily_avg ?? 0;
+        panel.ratioLabel = panel.weekendDailyAvg > 0
+          ? `${(panel.weekdayDailyAvg / panel.weekendDailyAvg).toFixed(2)}x`
+          : '—';
+
+        const rows = items.map((item) => ({
+          ...item,
+          hour_label: `${String(item.hour).padStart(2, '0')}:00`
+        }));
+        panel.rows = rows;
+        panel.chartHeight = 420;
+        panel.chartOption = {
+          color: [BLUE, AMBER],
+          grid: { top: 44, right: 36, bottom: 52, left: 58 },
+          tooltip: {
+            trigger: 'axis',
+            formatter: (params) => {
+              const row = rows[params[0].dataIndex];
+              return `${row.hour_label}<br>`
+                + `工作日日均：${row.weekday_avg}（总 ${row.weekday_views}）<br>`
+                + `周末日均：${row.weekend_avg}（总 ${row.weekend_views}）`;
+            }
+          },
+          legend: { top: 6, right: 24, textStyle: { color: '#475467' } },
+          xAxis: {
+            type: 'category',
+            data: rows.map((row) => row.hour_label),
+            axisLabel: { color: '#667085' },
+            axisLine: { lineStyle: { color: '#d0d5dd' } }
+          },
+          yAxis: {
+            type: 'value',
+            name: '日均访问次数',
+            nameTextStyle: { color: '#667085' },
+            axisLabel: { color: '#667085' },
+            axisLine: { lineStyle: { color: '#d0d5dd' } },
+            splitLine: { lineStyle: { color: GRID_LINE } }
+          },
+          series: [
+            {
+              name: '工作日日均',
+              type: 'line',
+              smooth: true,
+              symbolSize: 6,
+              data: rows.map((row) => row.weekday_avg),
+              itemStyle: { color: BLUE },
+              lineStyle: { color: BLUE, width: 2.2 },
+              areaStyle: { color: 'rgba(31, 111, 196, 0.08)' }
+            },
+            {
+              name: '周末日均',
+              type: 'line',
+              smooth: true,
+              symbolSize: 6,
+              data: rows.map((row) => row.weekend_avg),
+              itemStyle: { color: AMBER },
+              lineStyle: { color: AMBER, width: 2.2 },
+              areaStyle: { color: 'rgba(230, 126, 34, 0.08)' }
+            }
+          ]
+        };
+      } catch (error) {
+        this.setError(panel);
+      } finally {
+        panel.loading = false;
+      }
     }
   }
 };
@@ -496,11 +1040,37 @@ export default {
 
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   padding: 3px;
   align-self: flex-start;
   border-radius: var(--radius-sm);
   background: var(--ink-100);
+}
+
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+}
+
+.kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 18px;
+}
+
+.kpi-label {
+  font-size: 12px;
+  color: var(--ink-500);
+}
+
+.kpi-value {
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--ink-900);
+  font-variant-numeric: tabular-nums;
 }
 
 .tab {

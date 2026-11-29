@@ -11,11 +11,15 @@ from app.models.transit import BusLine, BusStop
 from app.schemas.analytics import (
     ActorScope,
     DistributionBucket,
+    EntryPointDistributionResponse,
+    FavoriteConversionResponse,
     HeatmapResponse,
     LinePopularityResponse,
     LineViewDistributionResponse,
     StopPopularityResponse,
     StopViewDistributionResponse,
+    TargetType,
+    WeekdayWeekendResponse,
 )
 from app.services.analytics import AnalyticsService
 
@@ -50,6 +54,92 @@ def line_heatmap(
     grid_size_m: int = Query(default=100, ge=50, le=2000),
 ) -> HeatmapResponse:
     return AnalyticsService(session).line_heatmap(_bbox(bbox), grid_size_m)
+
+
+@router.get("/heatmaps/stop-views", response_model=HeatmapResponse)
+def stop_view_heatmap(
+    session: SessionDep,
+    _user: AnalystOrAdmin,
+    start_at: datetime,
+    end_at: datetime,
+    bbox: str = Query(description="min_lon,min_lat,max_lon,max_lat"),
+    grid_size_m: int = Query(default=100, ge=50, le=2000),
+    actor_scope: ActorScope = "all",
+) -> HeatmapResponse:
+    try:
+        return AnalyticsService(session).stop_view_heatmap(
+            _bbox(bbox), grid_size_m, start_at, end_at, actor_scope
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422, detail={"code": "INVALID_TIME_RANGE", "message": str(exc)}
+        ) from exc
+
+
+@router.get("/entry-points", response_model=EntryPointDistributionResponse)
+def entry_point_distribution(
+    session: SessionDep,
+    _user: AnalystOrAdmin,
+    start_at: datetime,
+    end_at: datetime,
+    target_type: TargetType = "stop",
+    actor_scope: ActorScope = "all",
+) -> EntryPointDistributionResponse:
+    try:
+        return AnalyticsService(session).entry_point_distribution(
+            target_type, start_at, end_at, actor_scope
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422, detail={"code": "INVALID_TIME_RANGE", "message": str(exc)}
+        ) from exc
+
+
+@router.get("/favorite-conversion", response_model=FavoriteConversionResponse)
+def favorite_conversion(
+    session: SessionDep,
+    _user: AnalystOrAdmin,
+    start_at: datetime,
+    end_at: datetime,
+    target_type: TargetType = "stop",
+    limit: int = Query(default=20, ge=1, le=100),
+    min_views: int = Query(default=1, ge=1, le=10000),
+    actor_scope: ActorScope = "all",
+) -> FavoriteConversionResponse:
+    try:
+        return AnalyticsService(session).favorite_conversion(
+            target_type, start_at, end_at, limit, min_views, actor_scope
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422, detail={"code": "INVALID_TIME_RANGE", "message": str(exc)}
+        ) from exc
+
+
+@router.get("/weekday-weekend", response_model=WeekdayWeekendResponse)
+def weekday_weekend_comparison(
+    session: SessionDep,
+    _user: AnalystOrAdmin,
+    start_at: datetime,
+    end_at: datetime,
+    target_type: TargetType = "stop",
+    actor_scope: ActorScope = "all",
+    name: str | None = Query(default=None, max_length=150),
+) -> WeekdayWeekendResponse:
+    try:
+        response = AnalyticsService(session).weekday_weekend_comparison(
+            target_type, start_at, end_at, actor_scope, name
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422, detail={"code": "INVALID_TIME_RANGE", "message": str(exc)}
+        ) from exc
+    if response is None:
+        label = "站点" if target_type == "stop" else "线路"
+        raise HTTPException(
+            status_code=404, detail={"code": "NOT_FOUND", "message": f"{label}不存在"}
+        )
+    return response
 
 
 @router.get("/stops/popularity", response_model=StopPopularityResponse)

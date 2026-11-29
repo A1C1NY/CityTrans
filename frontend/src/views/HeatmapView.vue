@@ -22,6 +22,24 @@
         />
       </label>
 
+      <template v-if="heatmapType === 'stop_views'">
+        <label class="grid-field">
+          <span class="field-label">开始时间</span>
+          <input v-model="start" class="input" type="datetime-local" />
+        </label>
+        <label class="grid-field">
+          <span class="field-label">结束时间</span>
+          <input v-model="end" class="input" type="datetime-local" />
+        </label>
+        <label class="grid-field">
+          <span class="field-label">角色范围</span>
+          <select v-model="actorScope" class="select">
+            <option value="all">全部角色</option>
+            <option value="passenger">仅普通乘客</option>
+          </select>
+        </label>
+      </template>
+
       <div class="control-actions">
         <span v-if="autoRefresh" class="live-badge">
           <span class="live-dot" />
@@ -45,6 +63,10 @@
         <span class="overlay-item">网格 {{ summary.gridSize }} m</span>
         <span class="overlay-divider" />
         <span class="overlay-item">{{ summary.count }} 个网格</span>
+        <template v-if="summary.totalViews !== null && summary.totalViews !== undefined">
+          <span class="overlay-divider" />
+          <span class="overlay-item">共 {{ summary.totalViews }} 次访问</span>
+        </template>
       </div>
     </section>
   </div>
@@ -58,13 +80,35 @@ import { apiRequest } from '../api/client';
 import { resolveHeatmapRequest, applyHeatmap } from '../map/heatmap';
 import { notify } from '../stores/toast';
 
+function formatLocalDateTime(date) {
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+    + `T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function defaultRange() {
+  const now = new Date();
+  const start = new Date(now);
+  const originalDay = start.getDate();
+  start.setDate(1);
+  start.setMonth(start.getMonth() - 1);
+  const lastDay = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate();
+  start.setDate(Math.min(originalDay, lastDay));
+  start.setHours(0, 0, 0, 0);
+  return { start: formatLocalDateTime(start), end: formatLocalDateTime(now) };
+}
+
 export default {
   name: 'HeatmapView',
   components: { AppIcon, MapCanvas, SegmentedControl },
   data() {
+    const range = defaultRange();
     return {
       heatmapType: 'stops',
       gridSize: 100,
+      start: range.start,
+      end: range.end,
+      actorScope: 'all',
       loading: false,
       autoRefresh: false,
       map: null,
@@ -76,7 +120,8 @@ export default {
     typeOptions() {
       return [
         { value: 'stops', label: '站点密度', icon: 'pin' },
-        { value: 'lines', label: '线路密度', icon: 'route' }
+        { value: 'lines', label: '线路密度', icon: 'route' },
+        { value: 'stop_views', label: '访问热度', icon: 'flame' }
       ];
     }
   },
@@ -113,18 +158,36 @@ export default {
 
       this.loading = true;
       try {
-        const endpoint = this.heatmapType === 'stops'
-          ? `/analytics/heatmaps/stops?bbox=${bbox}&grid_size_m=${gridSize}`
-          : `/analytics/heatmaps/lines?bbox=${bbox}&grid_size_m=${gridSize}`;
+        let endpoint;
+        if (this.heatmapType === 'stops') {
+          endpoint = `/analytics/heatmaps/stops?bbox=${bbox}&grid_size_m=${gridSize}`;
+        } else if (this.heatmapType === 'lines') {
+          endpoint = `/analytics/heatmaps/lines?bbox=${bbox}&grid_size_m=${gridSize}`;
+        } else {
+          const params = new URLSearchParams({
+            bbox,
+            grid_size_m: String(gridSize),
+            actor_scope: this.actorScope
+          });
+          if (this.start) params.append('start_at', this.start);
+          if (this.end) params.append('end_at', this.end);
+          endpoint = `/analytics/heatmaps/stop-views?${params}`;
+        }
 
         const response = await apiRequest(endpoint);
         const geojson = response.geojson || response;
         const count = applyHeatmap(this.map, this.heatmapType, zoom, geojson);
 
+        const metricLabels = {
+          stops: '站点密度',
+          lines: '线路密度',
+          stop_views: '站点访问热度'
+        };
         this.summary = {
-          metric: this.heatmapType === 'stops' ? '站点密度' : '线路密度',
+          metric: metricLabels[this.heatmapType] || '密度热力图',
           gridSize,
-          count
+          count,
+          totalViews: this.heatmapType === 'stop_views' ? (geojson?.metadata?.total_views ?? 0) : null
         };
 
         if (!count) {

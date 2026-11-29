@@ -4,6 +4,18 @@ const LINE_HEATMAP_CLOSE_ZOOM = 12;
 const STOP_HEATMAP_TRANSITION_ZOOM = 4;
 const LINE_HEATMAP_TRANSITION_ZOOM = 4;
 
+const HEATMAP_COLOR = [
+  'interpolate', ['linear'], ['heatmap-density'],
+  0, 'rgba(9,31,95,0.7)',
+  0.1, 'rgba(9,31,95,0.76)',
+  0.25, 'rgba(0,105,148,0.82)',
+  0.4, 'rgba(0,156,96,0.86)',
+  0.55, 'rgba(102,190,56,0.7)',
+  0.7, 'rgba(226,211,29,0.76)',
+  0.84, 'rgba(255,133,0,0.84)',
+  1, 'rgba(211,32,32,0.9)'
+];
+
 function heatmapProgress(zoom, closeZoom, transitionZoom) {
   const farZoom = closeZoom - transitionZoom;
   return Math.max(0, Math.min(1, (zoom - farZoom) / transitionZoom));
@@ -21,17 +33,7 @@ function getStopHeatmapPaint(zoom) {
   return {
     'heatmap-weight': ['*', ['get', 'weight'], lerp(0.55, 1)],
     'heatmap-intensity': lerp(0.5, 0.95),
-    'heatmap-color': [
-      'interpolate', ['linear'], ['heatmap-density'],
-      0, 'rgba(9,31,95,0.7)',
-      0.1, 'rgba(9,31,95,0.76)',
-      0.25, 'rgba(0,105,148,0.82)',
-      0.4, 'rgba(0,156,96,0.86)',
-      0.55, 'rgba(102,190,56,0.7)',
-      0.7, 'rgba(226,211,29,0.76)',
-      0.84, 'rgba(255,133,0,0.84)',
-      1, 'rgba(211,32,32,0.9)'
-    ],
+    'heatmap-color': HEATMAP_COLOR,
     'heatmap-radius': lerp(14, 20),
     'heatmap-opacity': lerp(0.89, 0.98)
   };
@@ -49,26 +51,38 @@ function getLineHeatmapPaint(zoom) {
   return {
     'heatmap-weight': ['*', ['get', 'weight'], lerp(0.20, 0.50)],
     'heatmap-intensity': lerp(0.2, 0.35),
-    'heatmap-color': [
-      'interpolate', ['linear'], ['heatmap-density'],
-      0, 'rgba(9,31,95,0.7)',
-      0.1, 'rgba(9,31,95,0.76)',
-      0.25, 'rgba(0,105,148,0.82)',
-      0.4, 'rgba(0,156,96,0.86)',
-      0.55, 'rgba(102,190,56,0.7)',
-      0.7, 'rgba(226,211,29,0.76)',
-      0.84, 'rgba(255,133,0,0.84)',
-      1, 'rgba(211,32,32,0.9)'
-    ],
+    'heatmap-color': HEATMAP_COLOR,
     'heatmap-radius': lerp(7, 10),
     'heatmap-opacity': lerp(0.89, 0.98)
   };
 }
 
-export function getHeatmapPaint(type, zoom) {
-  return type === 'stops'
-    ? getStopHeatmapPaint(zoom)
-    : getLineHeatmapPaint(zoom);
+function getStopViewHeatmapPaint(zoom, maxWeight) {
+  const progress = heatmapProgress(
+    zoom,
+    STOP_HEATMAP_CLOSE_ZOOM,
+    STOP_HEATMAP_TRANSITION_ZOOM
+  );
+  const lerp = (farValue, closeValue) => farValue + (closeValue - farValue) * progress;
+  const safeMax = Math.max(1, Number(maxWeight) || 1);
+
+  return {
+    'heatmap-weight': ['interpolate', ['linear'], ['get', 'weight'], 0, 0, safeMax, lerp(2.0, 4.0)],
+    'heatmap-intensity': lerp(0.5, 0.95),
+    'heatmap-color': HEATMAP_COLOR,
+    'heatmap-radius': lerp(14, 20),
+    'heatmap-opacity': lerp(0.89, 0.98)
+  };
+}
+
+export function getHeatmapPaint(type, zoom, geojson) {
+  if (type === 'stops') return getStopHeatmapPaint(zoom);
+  if (type === 'stop_views') {
+    const maxWeight = geojson?.metadata?.max_weight
+      || Math.max(1, ...(geojson?.features || []).map((f) => Number(f?.properties?.weight) || 0));
+    return getStopViewHeatmapPaint(zoom, maxWeight);
+  }
+  return getLineHeatmapPaint(zoom);
 }
 
 /**
@@ -91,7 +105,7 @@ export function resolveHeatmapRequest(map, requestedGridSize) {
  * 把 GeoJSON 应用到地图图层，返回网格数量。
  */
 export function applyHeatmap(map, type, zoom, geojson) {
-  const heatmapPaint = getHeatmapPaint(type, zoom);
+  const heatmapPaint = getHeatmapPaint(type, zoom, geojson);
 
   if (!geojson?.features?.length) {
     if (map.getSource('heatmap-data')) {
