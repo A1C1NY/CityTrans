@@ -127,3 +127,88 @@ class WeekdayWeekendResponse(AnalyticsSchema):
     weekday_daily_avg: float
     weekend_daily_avg: float
     items: list[WeekdayWeekendHourItem]
+
+
+LineQualitySortBy = Literal[
+    "non_linear_ratio",
+    "avg_stop_spacing_m",
+    "distance_km",
+    "stop_count",
+]
+SortOrder = Literal["desc", "asc"]
+
+
+class BucketCountItem(AnalyticsSchema):
+    label: str
+    count: int
+    share: float
+
+
+class LineQualityItem(AnalyticsSchema):
+    line_id: int
+    line_name: str
+    amap_name: str
+    amap_type: str | None = None
+    start_stop_name: str | None = None
+    end_stop_name: str | None = None
+    loop_flag: bool | None = None
+    distance_km: float
+    distance_source: Literal["amap", "polyline"]
+    straight_distance_km: float | None = None
+    non_linear_ratio: float | None = None
+    stop_count: int
+    avg_stop_spacing_m: float | None = None
+    min_stop_spacing_m: float | None = None
+    max_stop_spacing_m: float | None = None
+
+
+class LineQualityResponse(AnalyticsSchema):
+    data_source: Literal["database"] = "database"
+    amap_type: str | None = None
+    city_code: str | None = None
+    total_lines: int
+    valid_ratio_lines: int
+    excluded_loop_lines: int
+    excluded_short_or_incomplete_lines: int
+    avg_non_linear_ratio: float | None = None
+    high_detour_line_count: int
+    high_detour_share: float
+    valid_spacing_lines: int
+    avg_stop_spacing_m: float | None = None
+    ratio_buckets: list[BucketCountItem]
+    spacing_buckets: list[BucketCountItem]
+    items: list[LineQualityItem]
+
+
+class ServiceCoverageHourItem(AnalyticsSchema):
+    hour: int
+    operating_line_count: int
+    covered_stop_count: int
+    operating_ratio: float
+
+
+class ServiceCoverageResponse(AnalyticsSchema):
+    data_source: Literal["database"] = "database"
+    amap_type: str | None = None
+    city_code: str | None = None
+    total_lines: int
+    valid_time_lines: int
+    missing_time_lines: int
+    overnight_lines: int
+    peak_hour: int | None = None
+    peak_line_count: int
+    night_covered_lines: int
+    items: list[ServiceCoverageHourItem]
+
+
+class LineAttributesResponse(AnalyticsSchema):
+    data_source: Literal["database"] = "database"
+    amap_type: str | None = None
+    city_code: str | None = None
+    total_lines: int
+    available_types: list[str]
+    by_type: list[BucketCountItem]
+    by_company: list[BucketCountItem]
+    by_fare_mode: list[BucketCountItem]
+    by_distance_bucket: list[BucketCountItem]
+    by_loop_flag: list[BucketCountItem]

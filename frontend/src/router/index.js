@@ -7,6 +7,7 @@ import SearchView from '../views/SearchView.vue';
 import FavoritesView from '../views/FavoritesView.vue';
 import HeatmapView from '../views/HeatmapView.vue';
 import AnalyticsView from '../views/AnalyticsView.vue';
+import LineQualityView from '../views/LineQualityView.vue';
 import AdminUsersView from '../views/AdminUsersView.vue';
 import IngestionView from '../views/IngestionView.vue';
 
@@ -32,6 +33,12 @@ const routes = [
         name: 'analytics',
         component: AnalyticsView,
         meta: { title: '访问统计', guard: isAnalyst }
+      },
+      {
+        path: 'line-quality',
+        name: 'line-quality',
+        component: LineQualityView,
+        meta: { title: '线网质量', guard: isAnalyst }
       },
       {
         path: 'admin',

@@ -14,14 +14,20 @@ from app.schemas.analytics import (
     EntryPointDistributionResponse,
     FavoriteConversionResponse,
     HeatmapResponse,
+    LineAttributesResponse,
     LinePopularityResponse,
+    LineQualityResponse,
+    LineQualitySortBy,
     LineViewDistributionResponse,
+    ServiceCoverageResponse,
+    SortOrder,
     StopPopularityResponse,
     StopViewDistributionResponse,
     TargetType,
     WeekdayWeekendResponse,
 )
 from app.services.analytics import AnalyticsService
+from app.services.line_analytics import LineAnalyticsService
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
 
@@ -232,3 +238,48 @@ def stop_view_distribution(
     if response is None:
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "站点不存在"})
     return response
+
+
+@router.get("/lines/quality", response_model=LineQualityResponse)
+def line_quality(
+    session: SessionDep,
+    _user: AnalystOrAdmin,
+    amap_type: str | None = Query(default=None, max_length=32),
+    city_code: str | None = Query(default=None, max_length=16),
+    sort_by: LineQualitySortBy = "non_linear_ratio",
+    order: SortOrder = "desc",
+    limit: int = Query(default=30, ge=1, le=200),
+) -> LineQualityResponse:
+    return LineAnalyticsService(session).line_quality(
+        amap_type=amap_type,
+        city_code=city_code,
+        sort_by=sort_by,
+        order=order,
+        limit=limit,
+    )
+
+
+@router.get("/lines/service-coverage", response_model=ServiceCoverageResponse)
+def line_service_coverage(
+    session: SessionDep,
+    _user: AnalystOrAdmin,
+    amap_type: str | None = Query(default=None, max_length=32),
+    city_code: str | None = Query(default=None, max_length=16),
+) -> ServiceCoverageResponse:
+    return LineAnalyticsService(session).service_coverage(
+        amap_type=amap_type,
+        city_code=city_code,
+    )
+
+
+@router.get("/lines/attributes", response_model=LineAttributesResponse)
+def line_attributes(
+    session: SessionDep,
+    _user: AnalystOrAdmin,
+    amap_type: str | None = Query(default=None, max_length=32),
+    city_code: str | None = Query(default=None, max_length=16),
+) -> LineAttributesResponse:
+    return LineAnalyticsService(session).line_attributes(
+        amap_type=amap_type,
+        city_code=city_code,
+    )

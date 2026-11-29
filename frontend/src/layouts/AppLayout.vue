@@ -103,7 +103,8 @@ export default {
       if (!isAnalyst()) return [];
       return [
         { name: 'heatmap', label: '密度热力图', icon: 'flame' },
-        { name: 'analytics', label: '访问统计', icon: 'chart' }
+        { name: 'analytics', label: '访问统计', icon: 'chart' },
+        { name: 'line-quality', label: '线网质量', icon: 'route' }
       ];
     },
     adminNav() {
