@@ -49,7 +49,9 @@
       <section class="result-panel card">
         <header class="card-header">
           <span class="card-title">搜索结果</span>
-          <span v-if="results.length" class="badge badge-blue">{{ results.length }} 条</span>
+          <span v-if="results.length" class="badge badge-blue">
+            {{ searchType === 'line' ? `${groupedLineResults.length} 条线路 · ${results.length} 个方向` : `${results.length} 条` }}
+          </span>
         </header>
 
         <div class="result-body scroll-area">
@@ -70,7 +72,7 @@
             <span>可尝试更换关键词，或开启「从高德刷新」</span>
           </div>
 
-          <ul v-else class="result-list">
+          <ul v-else-if="searchType === 'stop'" class="result-list">
             <li
               v-for="item in results"
               :key="item.id"
@@ -80,21 +82,12 @@
               <div class="result-main">
                 <div class="result-title-row">
                   <span class="result-title">{{ displayName(item) }}</span>
-                  <span v-if="searchType === 'stop'" class="badge">{{ item.city_code || '—' }}</span>
+                  <span class="badge">{{ item.city_code || '—' }}</span>
                 </div>
 
-                <p v-if="searchType === 'stop'" class="result-meta">
+                <p class="result-meta">
                   <AppIcon name="pin" :size="13" />
                   {{ item.longitude }}, {{ item.latitude }}
-                </p>
-                <p v-else class="result-meta">
-                  <AppIcon name="route" :size="13" />
-                  {{ item.start_stop_name || '—' }} → {{ item.end_stop_name || '—' }}
-                </p>
-
-                <p v-if="searchType === 'line' && item.first_departure_time" class="result-meta">
-                  <AppIcon name="clock" :size="13" />
-                  首班 {{ item.first_departure_time }} · 末班 {{ item.last_departure_time || '—' }}
                 </p>
               </div>
 
@@ -102,6 +95,86 @@
                 :active="isFavorite(item.id)"
                 @toggle="toggleFavorite(item.id)"
               />
+            </li>
+          </ul>
+
+          <ul v-else class="result-list">
+            <li
+              v-for="group in groupedLineResults"
+              :key="group.key"
+              class="result-group"
+            >
+              <div
+                v-if="group.directions.length === 1"
+                class="result-item"
+                @click="openLine(group.directions[0].id)"
+              >
+                <div class="result-main">
+                  <div class="result-title-row">
+                    <span class="result-title">{{ group.line_name }}</span>
+                    <span v-if="group.amap_type" class="badge">{{ group.amap_type }}</span>
+                  </div>
+                  <p class="result-meta">
+                    <AppIcon name="route" :size="13" />
+                    {{ group.directions[0].start_stop_name || '—' }} → {{ group.directions[0].end_stop_name || '—' }}
+                  </p>
+                  <p v-if="group.directions[0].first_departure_time" class="result-meta">
+                    <AppIcon name="clock" :size="13" />
+                    首班 {{ group.directions[0].first_departure_time }} · 末班 {{ group.directions[0].last_departure_time || '—' }}
+                  </p>
+                </div>
+
+                <FavoriteButton
+                  :active="isFavorite(group.directions[0].id)"
+                  @toggle="toggleFavorite(group.directions[0].id)"
+                />
+              </div>
+
+              <template v-else>
+                <div class="result-group-head" @click="toggleGroup(group.key)">
+                  <AppIcon
+                    name="chevron"
+                    :size="15"
+                    class="group-chevron"
+                    :class="{ 'is-open': isGroupExpanded(group.key) }"
+                  />
+                  <div class="result-main">
+                    <div class="result-title-row">
+                      <span class="result-title">{{ group.line_name }}</span>
+                      <span class="badge badge-blue">{{ group.directions.length }} 个方向</span>
+                      <span v-if="group.amap_type" class="badge">{{ group.amap_type }}</span>
+                      <span v-if="groupFavoriteCount(group)" class="badge badge-fav">
+                        已藏 {{ groupFavoriteCount(group) }}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <ul v-show="isGroupExpanded(group.key)" class="direction-sublist">
+                  <li
+                    v-for="dir in group.directions"
+                    :key="dir.id"
+                    class="direction-item"
+                    @click="openLine(dir.id)"
+                  >
+                    <div class="result-main">
+                      <p class="direction-title">
+                        <AppIcon name="route" :size="13" />
+                        {{ dir.start_stop_name || '—' }} → {{ dir.end_stop_name || '—' }}
+                      </p>
+                      <p v-if="dir.first_departure_time" class="result-meta">
+                        <AppIcon name="clock" :size="13" />
+                        首班 {{ dir.first_departure_time }} · 末班 {{ dir.last_departure_time || '—' }}
+                      </p>
+                    </div>
+
+                    <FavoriteButton
+                      :active="isFavorite(dir.id)"
+                      @toggle="toggleFavorite(dir.id)"
+                    />
+                  </li>
+                </ul>
+              </template>
             </li>
           </ul>
         </div>
@@ -143,6 +216,7 @@ import StopDetailModal from '../components/StopDetailModal.vue';
 import LineDetailModal from '../components/LineDetailModal.vue';
 import { apiRequest } from '../api/client';
 import { stopToLngLat } from '../geo/coords';
+import { groupLinesByName } from '../utils/lineGroups';
 import {
   favoritesState,
   isStopFavorite,
@@ -173,6 +247,7 @@ export default {
       loading: false,
       searched: false,
       results: [],
+      expandedGroups: {},
       dataSource: '',
       map: null,
       stopModal: { visible: false, id: null },
@@ -185,11 +260,15 @@ export default {
         { value: 'stop', label: '搜索车站', icon: 'pin' },
         { value: 'line', label: '搜索线路', icon: 'route' }
       ];
+    },
+    groupedLineResults() {
+      return this.searchType === 'line' ? groupLinesByName(this.results) : [];
     }
   },
   watch: {
     searchType() {
       this.results = [];
+      this.expandedGroups = {};
       this.searched = false;
       this.dataSource = '';
       this.clearMap();
@@ -206,6 +285,15 @@ export default {
     },
     isFavorite(id) {
       return this.searchType === 'stop' ? isStopFavorite(id) : isLineFavorite(id);
+    },
+    toggleGroup(key) {
+      this.$set(this.expandedGroups, key, !this.expandedGroups[key]);
+    },
+    isGroupExpanded(key) {
+      return Boolean(this.expandedGroups[key]);
+    },
+    groupFavoriteCount(group) {
+      return group.directions.filter((dir) => isLineFavorite(dir.id)).length;
     },
     async toggleFavorite(id) {
       try {
@@ -227,14 +315,26 @@ export default {
       }
       this.loading = true;
       this.searched = true;
+      this.expandedGroups = {};
       try {
-        const params = new URLSearchParams({ q: this.query, limit: 20 });
+        const limit = this.searchType === 'line' ? 40 : 20;
+        const params = new URLSearchParams({ q: this.query, limit });
         if (this.cityCode) params.append('city_code', this.cityCode);
         if (this.refreshFromAmap) params.append('refresh', 'true');
 
         const endpoint = this.searchType === 'stop' ? '/stops/search' : '/lines/search';
         const data = await apiRequest(`${endpoint}?${params}`);
         this.results = data.items || [];
+        if (this.searchType === 'line') {
+          const groups = this.groupedLineResults;
+          if (groups.length <= 2) {
+            groups.forEach((group) => {
+              if (group.directions.length > 1) {
+                this.$set(this.expandedGroups, group.key, true);
+              }
+            });
+          }
+        }
         this.dataSource = data.data_source || '';
         this.renderMap();
       } catch (error) {
@@ -439,6 +539,84 @@ export default {
 
 .result-item:hover {
   background: var(--blue-50);
+}
+
+.result-group {
+  border-bottom: 1px solid var(--ink-100);
+}
+
+.result-group:last-child {
+  border-bottom: none;
+}
+
+.result-group > .result-item {
+  border-bottom: none;
+}
+
+.result-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 13px 16px;
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.result-group-head:hover {
+  background: var(--ink-50);
+}
+
+.group-chevron {
+  color: var(--ink-400);
+  transition: transform 0.16s ease, color 0.16s ease;
+}
+
+.group-chevron.is-open {
+  transform: rotate(90deg);
+  color: var(--blue-600);
+}
+
+.direction-sublist {
+  list-style: none;
+  margin: 0 12px 10px 26px;
+  border: 1px solid var(--ink-200);
+  border-left: 3px solid var(--blue-500);
+  border-radius: var(--radius-xs);
+  background: var(--ink-50);
+  overflow: hidden;
+}
+
+.direction-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--ink-200);
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.direction-item:last-child {
+  border-bottom: none;
+}
+
+.direction-item:hover {
+  background: var(--blue-50);
+}
+
+.direction-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-800);
+}
+
+.badge-fav {
+  background: #fffaeb;
+  color: #b54708;
+  border: 1px solid #fec84b;
 }
 
 .result-main {

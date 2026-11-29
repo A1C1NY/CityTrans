@@ -59,47 +59,95 @@
         <section class="detail-lines">
           <h3 class="section-title">
             途经线路
-            <span v-if="lines.length" class="badge badge-blue">{{ lines.length }}</span>
+            <span v-if="groupedLines.length" class="badge badge-blue">
+              {{ totalDirectionCount > groupedLines.length ? `${groupedLines.length} 条 · ${totalDirectionCount} 个方向` : `${groupedLines.length} 条` }}
+            </span>
           </h3>
 
-          <div v-if="!lines.length && !unresolved.length" class="empty-state compact">
+          <div v-if="!groupedLines.length" class="empty-state compact">
             <span>暂无途经线路</span>
           </div>
 
           <ul v-else class="line-list">
             <li
-              v-for="line in lines"
-              :key="line.id"
-              class="line-row"
-              @click="$emit('open-line', line.id)"
+              v-for="group in groupedLines"
+              :key="group.key"
+              class="line-group"
             >
-              <span class="line-color" :style="{ background: lineColor(line) }" />
-              <div class="line-row-main">
-                <span class="line-name">{{ line.line_name || line.amap_name }}</span>
-                <span class="line-meta">
-                  {{ line.start_stop_name || '—' }} → {{ line.end_stop_name || '—' }}
-                </span>
-              </div>
-              <FavoriteButton
-                :active="isLineFavorite(line.id)"
-                @toggle="toggleLine(line.id)"
-              />
-            </li>
+              <template v-if="group.directions.length === 1">
+                <div
+                  v-if="group.directions[0]._resolved"
+                  class="line-row"
+                  @click="$emit('open-line', group.directions[0].id)"
+                >
+                  <span class="line-color" :style="{ background: lineColor(group.directions[0]) }" />
+                  <div class="line-row-main">
+                    <span class="line-name">{{ group.line_name }}</span>
+                    <span class="line-meta">
+                      {{ group.directions[0].start_stop_name || '—' }} → {{ group.directions[0].end_stop_name || '—' }}
+                    </span>
+                  </div>
+                  <FavoriteButton
+                    :active="isLineFavorite(group.directions[0].id)"
+                    @toggle="toggleLine(group.directions[0].id)"
+                  />
+                </div>
 
-            <li
-              v-for="summary in unresolved"
-              :key="summary.amap_line_id"
-              class="line-row is-unresolved"
-              @click="resolveSummary(summary.amap_line_id)"
-            >
-              <span class="line-color is-muted" />
-              <div class="line-row-main">
-                <span class="line-name">{{ summary.line_name || summary.amap_name }}</span>
-                <span class="line-meta">
-                  {{ summary.start_stop_name || '—' }} → {{ summary.end_stop_name || '—' }}
-                </span>
-              </div>
-              <span class="badge badge-warning">点击补全</span>
+                <div
+                  v-else
+                  class="line-row is-unresolved"
+                  @click="resolveSummary(group.directions[0].amap_line_id)"
+                >
+                  <span class="line-color is-muted" />
+                  <div class="line-row-main">
+                    <span class="line-name">{{ group.line_name }}</span>
+                    <span class="line-meta">
+                      {{ group.directions[0].start_stop_name || '—' }} → {{ group.directions[0].end_stop_name || '—' }}
+                    </span>
+                  </div>
+                  <span class="badge badge-warning">点击补全</span>
+                </div>
+              </template>
+
+              <template v-else>
+                <div class="line-group-head" @click="toggleGroup(group.key)">
+                  <AppIcon
+                    name="chevron"
+                    :size="14"
+                    class="group-chevron"
+                    :class="{ 'is-open': isGroupExpanded(group.key) }"
+                  />
+                  <span
+                    class="line-color"
+                    :class="{ 'is-muted': isAllUnresolved(group) }"
+                    :style="isAllUnresolved(group) ? null : { background: lineColor(group) }"
+                  />
+                  <span class="line-name">{{ group.line_name }}</span>
+                  <span class="badge badge-blue">{{ group.directions.length }} 个方向</span>
+                </div>
+
+                <ul v-show="isGroupExpanded(group.key)" class="line-sublist">
+                  <li
+                    v-for="dir in group.directions"
+                    :key="dir._key"
+                    class="line-subrow"
+                    :class="{ 'is-unresolved': !dir._resolved }"
+                    @click="dir._resolved ? $emit('open-line', dir.id) : resolveSummary(dir.amap_line_id)"
+                  >
+                    <div class="line-row-main">
+                      <span class="line-meta is-dir">
+                        {{ dir.start_stop_name || '—' }} → {{ dir.end_stop_name || '—' }}
+                      </span>
+                    </div>
+                    <FavoriteButton
+                      v-if="dir._resolved"
+                      :active="isLineFavorite(dir.id)"
+                      @toggle="toggleLine(dir.id)"
+                    />
+                    <span v-else class="badge badge-warning">点击补全</span>
+                  </li>
+                </ul>
+              </template>
             </li>
           </ul>
         </section>
@@ -119,6 +167,7 @@ import FavoriteButton from './FavoriteButton.vue';
 import MapCanvas from './MapCanvas.vue';
 import { apiRequest } from '../api/client';
 import { stopToLngLat } from '../geo/coords';
+import { groupLinesByName } from '../utils/lineGroups';
 import {
   isStopFavorite,
   isLineFavorite,
@@ -141,12 +190,33 @@ export default {
       stop: null,
       lines: [],
       unresolved: [],
+      expandedGroups: {},
       dataSource: '',
       map: null,
       favorite: false
     };
   },
   computed: {
+    combinedLineEntries() {
+      const resolved = (this.lines || []).map((line) => ({
+        ...line,
+        _resolved: true,
+        _key: `line-${line.id}`
+      }));
+      const pending = (this.unresolved || []).map((summary) => ({
+        ...summary,
+        city_code: summary.city_code || this.stop?.city_code || '',
+        _resolved: false,
+        _key: `summary-${summary.amap_line_id}`
+      }));
+      return [...resolved, ...pending];
+    },
+    groupedLines() {
+      return groupLinesByName(this.combinedLineEntries);
+    },
+    totalDirectionCount() {
+      return this.combinedLineEntries.length;
+    },
     mapCenter() {
       if (!this.stop) return [121.475108, 31.232687];
       return stopToLngLat(this.stop);
@@ -166,6 +236,15 @@ export default {
   },
   methods: {
     isLineFavorite,
+    toggleGroup(key) {
+      this.$set(this.expandedGroups, key, !this.expandedGroups[key]);
+    },
+    isGroupExpanded(key) {
+      return Boolean(this.expandedGroups[key]);
+    },
+    isAllUnresolved(group) {
+      return group.directions.every((dir) => !dir._resolved);
+    },
     lineColor(line) {
       const color = line.ui_color || '#1f6fc4';
       return color.startsWith('#') ? color : `#${color}`;
@@ -176,6 +255,7 @@ export default {
       this.stop = null;
       this.lines = [];
       this.unresolved = [];
+      this.expandedGroups = {};
       try {
         const params = new URLSearchParams({ entry_point: 'search' });
         const data = await apiRequest(`/stops/${this.stopId}?${params}`);
@@ -186,6 +266,13 @@ export default {
         const linesData = await apiRequest(`/stops/${this.stopId}/lines`);
         this.lines = linesData.lines || [];
         this.unresolved = linesData.unresolved_summaries || [];
+        if (this.groupedLines.length <= 2) {
+          this.groupedLines.forEach((group) => {
+            if (group.directions.length > 1) {
+              this.$set(this.expandedGroups, group.key, true);
+            }
+          });
+        }
       } catch (error) {
         this.error = error.message || '加载站点详情失败';
       } finally {
@@ -371,6 +458,86 @@ export default {
 
 .line-row.is-unresolved:hover {
   background: #fffaeb;
+}
+
+.line-group {
+  border-bottom: 1px solid var(--ink-100);
+}
+
+.line-group:last-child {
+  border-bottom: none;
+}
+
+.line-group > .line-row {
+  border-bottom: none;
+}
+
+.line-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.line-group-head:hover {
+  background: var(--ink-50);
+}
+
+.line-group-head .line-name {
+  flex: 1;
+}
+
+.group-chevron {
+  color: var(--ink-400);
+  transition: transform 0.16s ease, color 0.16s ease;
+}
+
+.group-chevron.is-open {
+  transform: rotate(90deg);
+  color: var(--blue-600);
+}
+
+.line-sublist {
+  list-style: none;
+  margin: 0 10px 8px 24px;
+  border: 1px solid var(--ink-200);
+  border-left: 3px solid var(--blue-500);
+  border-radius: var(--radius-xs);
+  background: var(--ink-50);
+  overflow: hidden;
+}
+
+.line-subrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--ink-200);
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.line-subrow:last-child {
+  border-bottom: none;
+}
+
+.line-subrow:hover {
+  background: var(--blue-50);
+}
+
+.line-subrow.is-unresolved {
+  background: #fffcf5;
+}
+
+.line-subrow.is-unresolved:hover {
+  background: #fffaeb;
+}
+
+.line-meta.is-dir {
+  color: var(--ink-700);
+  font-size: 12px;
 }
 
 .line-color {
