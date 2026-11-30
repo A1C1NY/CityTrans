@@ -207,11 +207,10 @@ def line_view_distribution_by_name(
     bucket: DistributionBucket = "hour",
     actor_scope: ActorScope = "all",
 ) -> LineViewDistributionResponse:
-    line_id = session.scalar(select(BusLine.id).where(BusLine.line_name == name, BusLine.is_active.is_(True)))
-    if line_id is None:
-        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "线路不存在"})
     try:
-        response = AnalyticsService(session).line_view_distribution(line_id, start_at, end_at, bucket, actor_scope)
+        response = AnalyticsService(session).line_view_distribution_by_name(
+            name, start_at, end_at, bucket, actor_scope
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail={"code": "INVALID_TIME_RANGE", "message": str(exc)}) from exc
     if response is None:

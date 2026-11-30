@@ -97,9 +97,52 @@
         <template #table>
           <DataTable
             v-if="linePopularity.rows.length"
-            :columns="rankingColumns('线路名称', '线路详情访问次数')"
+            expandable
+            row-key="group_key"
+            :can-expand="canExpandDirections"
+            :columns="lineRankingColumns"
             :rows="linePopularity.rows"
-          />
+          >
+            <template #cell-name="{ row }">
+              <span class="line-name-cell">
+                <button
+                  v-if="row.direction_count <= 1"
+                  class="link-btn"
+                  type="button"
+                  @click.stop="openLine(row.line_id)"
+                >
+                  {{ row.name }}
+                </button>
+                <template v-else>
+                  <strong class="group-title">{{ row.name }}</strong>
+                  <span class="badge badge-blue">{{ row.direction_count }} 个方向</span>
+                </template>
+              </span>
+            </template>
+
+            <template #expanded="{ row }">
+              <table class="sub-table">
+                <thead>
+                  <tr>
+                    <th>运行方向</th>
+                    <th class="num-col">线路详情访问次数</th>
+                    <th class="num-col">独立登录用户</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="dir in row.directions" :key="dir.line_id">
+                    <td>
+                      <button class="link-btn" type="button" @click.stop="openLine(dir.line_id)">
+                        {{ dir.start_stop_name || '—' }} → {{ dir.end_stop_name || '—' }}
+                      </button>
+                    </td>
+                    <td class="num-col">{{ dir.detail_view_count }}</td>
+                    <td class="num-col">{{ dir.unique_user_count }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </template>
+          </DataTable>
         </template>
       </ResultPanel>
     </section>
@@ -143,6 +186,14 @@
           <span v-if="distribution.loading" class="spinner spinner-light" />
           查询
         </button>
+      </div>
+
+      <div
+        v-if="distribution.state === 'ready' && distribution.targetType === 'line' && distribution.directionCount > 1"
+        class="notice-bar card"
+      >
+        <AppIcon name="info" :size="16" />
+        <span>已合并统计「{{ distribution.resolvedName }}」全部 {{ distribution.directionCount }} 个方向的访问记录</span>
       </div>
 
       <ResultPanel
@@ -323,9 +374,66 @@
         <template #table>
           <DataTable
             v-if="favoriteConversion.rows.length"
+            :expandable="favoriteConversion.targetType === 'line'"
+            row-key="group_key"
+            :can-expand="canExpandDirections"
             :columns="favoriteConversionColumns"
             :rows="favoriteConversion.rows"
-          />
+          >
+            <template #cell-target_name="{ row }">
+              <span class="line-name-cell">
+                <button
+                  v-if="favoriteConversion.targetType === 'stop'"
+                  class="link-btn"
+                  type="button"
+                  @click.stop="openStop(row.target_id)"
+                >
+                  {{ row.target_name }}
+                </button>
+                <button
+                  v-else-if="row.direction_count <= 1"
+                  class="link-btn"
+                  type="button"
+                  @click.stop="openLine(row.target_id)"
+                >
+                  {{ row.target_name }}
+                </button>
+                <template v-else>
+                  <strong class="group-title">{{ row.target_name }}</strong>
+                  <span class="badge badge-blue">{{ row.direction_count }} 个方向</span>
+                </template>
+              </span>
+            </template>
+
+            <template #expanded="{ row }">
+              <table class="sub-table">
+                <thead>
+                  <tr>
+                    <th>运行方向</th>
+                    <th class="num-col">访问次数</th>
+                    <th class="num-col">独立登录访客</th>
+                    <th class="num-col">已收藏访客</th>
+                    <th class="num-col">总收藏数</th>
+                    <th class="num-col">收藏转化率</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="dir in row.directions" :key="dir.line_id">
+                    <td>
+                      <button class="link-btn" type="button" @click.stop="openLine(dir.line_id)">
+                        {{ dir.start_stop_name || '—' }} → {{ dir.end_stop_name || '—' }}
+                      </button>
+                    </td>
+                    <td class="num-col">{{ dir.detail_view_count }}</td>
+                    <td class="num-col">{{ dir.unique_viewer_count }}</td>
+                    <td class="num-col">{{ dir.favorited_viewer_count }}</td>
+                    <td class="num-col">{{ dir.favorite_count }}</td>
+                    <td class="num-col">{{ `${(dir.conversion_rate * 100).toFixed(1)}%` }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </template>
+          </DataTable>
         </template>
       </ResultPanel>
     </section>
@@ -374,6 +482,16 @@
         </button>
       </div>
 
+      <div
+        v-if="weekdayWeekend.state === 'ready' && weekdayWeekend.resolvedName && weekdayWeekend.matchedCount > 1"
+        class="notice-bar card"
+      >
+        <AppIcon name="info" :size="16" />
+        <span>
+          已合并统计「{{ weekdayWeekend.resolvedName }}」全部 {{ weekdayWeekend.matchedCount }} 个{{ weekdayWeekend.resolvedType === 'line' ? '方向' : '站台' }}的访问记录
+        </span>
+      </div>
+
       <div v-if="weekdayWeekend.state === 'ready'" class="kpi-strip">
         <div class="kpi-card card">
           <span class="kpi-label">工作日日均（{{ weekdayWeekend.weekdayDays }} 天 / 共 {{ weekdayWeekend.weekdayTotal }} 次）</span>
@@ -411,13 +529,29 @@
         </template>
       </ResultPanel>
     </section>
+
+    <StopDetailModal
+      :visible="stopModal.visible"
+      :stop-id="stopModal.id"
+      @close="stopModal.visible = false"
+      @open-line="openLine"
+    />
+    <LineDetailModal
+      :visible="lineModal.visible"
+      :line-id="lineModal.id"
+      @close="lineModal.visible = false"
+      @open-stop="openStop"
+    />
   </div>
 </template>
 
 <script>
+import AppIcon from '../components/AppIcon.vue';
 import EChart from '../components/EChart.vue';
 import DataTable from '../components/DataTable.vue';
+import LineDetailModal from '../components/LineDetailModal.vue';
 import ResultPanel from '../components/ResultPanel.vue';
+import StopDetailModal from '../components/StopDetailModal.vue';
 import { apiRequest } from '../api/client';
 import { notify } from '../stores/toast';
 
@@ -473,11 +607,20 @@ function createPanelState(extra = {}) {
 
 export default {
   name: 'AnalyticsView',
-  components: { EChart, DataTable, ResultPanel },
+  components: {
+    AppIcon,
+    EChart,
+    DataTable,
+    LineDetailModal,
+    ResultPanel,
+    StopDetailModal
+  },
   data() {
     const range = defaultRange();
     return {
       activeTab: 'popularity',
+      stopModal: { visible: false, id: null },
+      lineModal: { visible: false, id: null },
       popularity: createPanelState({ start: range.start, end: range.end, limit: 20 }),
       linePopularity: createPanelState({ start: range.start, end: range.end, limit: 20 }),
       distribution: createPanelState({
@@ -485,6 +628,8 @@ export default {
         end: range.end,
         targetType: 'stop',
         targetName: '',
+        resolvedName: '',
+        directionCount: 1,
         bucket: 'hour'
       }),
       entryPoints: createPanelState({
@@ -512,6 +657,9 @@ export default {
         end: range.end,
         targetType: 'stop',
         targetName: '',
+        resolvedName: '',
+        resolvedType: 'stop',
+        matchedCount: null,
         actorScope: 'all',
         weekdayDays: 0,
         weekendDays: 0,
@@ -532,6 +680,14 @@ export default {
         { key: 'entryPoints', label: '入口来源分布' },
         { key: 'favoriteConversion', label: '收藏转化率' },
         { key: 'weekdayWeekend', label: '工作日 vs 周末' }
+      ];
+    },
+    lineRankingColumns() {
+      return [
+        { key: 'rank', label: '排名', width: '72px' },
+        { key: 'name', label: '线路名称' },
+        { key: 'detail_view_count', label: '线路详情访问次数', align: 'right', mono: true },
+        { key: 'unique_user_count', label: '独立登录用户', align: 'right', mono: true }
       ];
     },
     entryPointColumns() {
@@ -575,11 +731,22 @@ export default {
     }
   },
   methods: {
+    canExpandDirections(row) {
+      return Boolean(row && row.directions && row.directions.length > 1);
+    },
+    openLine(id) {
+      this.stopModal.visible = false;
+      this.lineModal = { visible: true, id };
+    },
+    openStop(id) {
+      this.lineModal.visible = false;
+      this.stopModal = { visible: true, id };
+    },
     rankingColumns(nameLabel, countLabel) {
       return [
         { key: 'rank', label: '排名', width: '72px' },
         { key: 'name', label: nameLabel },
-        { key: 'detail_view_count', label: countLabel, align: 'right' }
+        { key: 'detail_view_count', label: countLabel, align: 'right', mono: true }
       ];
     },
     setLoading(panel) {
@@ -674,7 +841,66 @@ export default {
         if (panel.start) params.append('start_at', panel.start);
         if (panel.end) params.append('end_at', panel.end);
         const data = await apiRequest(`/analytics/lines/popularity?${params}`);
-        this.renderRanking(panel, data.items || [], 'line_name', '线路详情访问次数');
+        const items = data.items || [];
+        if (!items.length) {
+          this.setEmpty(panel);
+          return;
+        }
+        panel.state = 'ready';
+        panel.rows = items.map((item, index) => ({
+          ...item,
+          rank: index + 1,
+          name: item.line_name,
+          group_key: item.group_key || String(item.line_id || index),
+          direction_count: item.direction_count || 1,
+          directions: item.directions || []
+        }));
+        const labels = items.map((item) => (
+          (item.direction_count || 1) > 1
+            ? `${item.line_name} (${item.direction_count}方向)`
+            : item.line_name
+        ));
+        panel.chartHeight = Math.max(420, items.length * 34 + 90);
+        panel.chartOption = {
+          color: [BLUE],
+          grid: { top: 24, right: 72, bottom: 36, left: 24, containLabel: true },
+          tooltip: {
+            trigger: 'axis',
+            axisPointer: { type: 'shadow' },
+            formatter: (params) => {
+              const row = items[params[0].dataIndex];
+              const dirInfo = (row.direction_count || 1) > 1 ? `（共 ${row.direction_count} 个方向）` : '';
+              return `${row.line_name}${dirInfo}<br>`
+                + `线路详情访问次数：${row.detail_view_count}<br>`
+                + `独立登录用户：${row.unique_user_count}`;
+            }
+          },
+          xAxis: {
+            type: 'value',
+            minInterval: 1,
+            name: '访问次数',
+            nameTextStyle: { color: '#667085' },
+            axisLabel: { color: '#667085' },
+            axisLine: { lineStyle: { color: '#d0d5dd' } },
+            splitLine: { lineStyle: { color: GRID_LINE } }
+          },
+          yAxis: {
+            type: 'category',
+            inverse: true,
+            data: labels,
+            axisLabel: { width: 180, overflow: 'truncate', color: '#475467' },
+            axisTick: { show: false },
+            axisLine: { lineStyle: { color: '#d0d5dd' } }
+          },
+          series: [{
+            type: 'bar',
+            data: items.map((item) => item.detail_view_count ?? 0),
+            barMaxWidth: 22,
+            itemStyle: { color: BLUE, borderRadius: [0, 3, 3, 0] },
+            label: { show: true, position: 'right', color: '#475467' },
+            emphasis: { itemStyle: { color: BLUE_DARK } }
+          }]
+        };
       } catch (error) {
         this.setError(panel);
       } finally {
@@ -700,6 +926,8 @@ export default {
           ? '/analytics/stops/view-distribution-by-name'
           : '/analytics/lines/view-distribution-by-name';
         const data = await apiRequest(`${endpoint}?${params}`);
+        panel.resolvedName = data.line_name || data.stop_name || panel.targetName;
+        panel.directionCount = data.direction_count || 1;
         this.renderDistribution(panel, data.items || [], panel.bucket);
       } catch (error) {
         this.setError(panel);
@@ -885,6 +1113,9 @@ export default {
         const rows = items.map((item, index) => ({
           ...item,
           rank: index + 1,
+          group_key: item.group_key || String(item.target_id || index),
+          direction_count: item.direction_count || 1,
+          directions: item.directions || [],
           conversion_pct: `${(item.conversion_rate * 100).toFixed(1)}%`
         }));
         panel.rows = rows;
@@ -898,7 +1129,10 @@ export default {
             axisPointer: { type: 'shadow' },
             formatter: (params) => {
               const row = rows[params[0].dataIndex];
-              return `${row.target_name}<br>`
+              const dirInfo = panel.targetType === 'line' && row.direction_count > 1
+                ? `（共 ${row.direction_count} 个方向）`
+                : '';
+              return `${row.target_name}${dirInfo}<br>`
                 + `收藏转化率：${row.conversion_pct}<br>`
                 + `已收藏访客 / 独立登录访客：${row.favorited_viewer_count} / ${row.unique_viewer_count}<br>`
                 + `总收藏数：${row.favorite_count} · 总访问次数：${row.detail_view_count}`;
@@ -917,7 +1151,11 @@ export default {
           yAxis: {
             type: 'category',
             inverse: true,
-            data: rows.map((row) => row.target_name),
+            data: rows.map((row) => (
+              panel.targetType === 'line' && row.direction_count > 1
+                ? `${row.target_name} (${row.direction_count}方向)`
+                : row.target_name
+            )),
             axisLabel: { width: 180, overflow: 'truncate', color: '#475467' },
             axisTick: { show: false },
             axisLine: { lineStyle: { color: '#d0d5dd' } }
@@ -955,6 +1193,9 @@ export default {
           return;
         }
         panel.state = 'ready';
+        panel.resolvedName = data.target_name || '';
+        panel.resolvedType = data.target_type || panel.targetType;
+        panel.matchedCount = data.matched_count ?? null;
         panel.weekdayDays = data.weekday_days ?? 0;
         panel.weekendDays = data.weekend_days ?? 0;
         panel.weekdayTotal = data.weekday_total_views ?? 0;
@@ -1117,5 +1358,77 @@ export default {
 .spinner-light {
   border-color: rgba(255, 255, 255, 0.4);
   border-top-color: var(--white);
+}
+
+.notice-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  font-size: 13px;
+  color: var(--ink-600);
+  background: var(--blue-50);
+  border-color: var(--blue-100);
+}
+
+.line-name-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.group-title {
+  font-weight: 600;
+  color: var(--ink-900);
+}
+
+.link-btn {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--blue-700);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+}
+
+.link-btn:hover {
+  text-decoration: underline;
+}
+
+.sub-table {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid var(--ink-200);
+  border-left: 3px solid var(--blue-500);
+  border-radius: var(--radius-xs);
+  background: var(--white);
+  font-size: 12.5px;
+}
+
+.sub-table th {
+  padding: 7px 12px;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-500);
+  background: var(--ink-50);
+  border-bottom: 1px solid var(--ink-200);
+}
+
+.sub-table td {
+  padding: 8px 12px;
+  color: var(--ink-700);
+  border-bottom: 1px solid var(--ink-100);
+}
+
+.sub-table tr:last-child td {
+  border-bottom: none;
+}
+
+.sub-table .num-col {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 </style>

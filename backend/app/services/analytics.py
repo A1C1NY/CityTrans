@@ -26,10 +26,12 @@ from app.schemas.analytics import (
     DistributionItem,
     EntryPointDistributionResponse,
     EntryPointItem,
+    FavoriteConversionDirectionItem,
     FavoriteConversionItem,
     FavoriteConversionResponse,
     HeatmapMetric,
     HeatmapResponse,
+    LinePopularityDirectionItem,
     LinePopularityItem,
     LinePopularityResponse,
     LineViewDistributionResponse,
@@ -40,6 +42,10 @@ from app.schemas.analytics import (
     WeekdayWeekendHourItem,
     WeekdayWeekendResponse,
 )
+
+
+def _line_group_key(city_code: str | None, line_name: str) -> str:
+    return f"{(city_code or '').strip()}::{line_name.strip()}"
 
 
 def normalize_range(start_at: datetime, end_at: datetime) -> tuple[datetime, datetime]:
@@ -233,45 +239,106 @@ class AnalyticsService:
         self, start_at: datetime, end_at: datetime, limit: int, actor_scope: ActorScope = "all"
     ) -> LinePopularityResponse:
         start, end = normalize_range(start_at, end_at)
-        rows = self.session.execute(
-            select(
-                BusLine.id,
-                BusLine.line_name,
-                func.count(LineViewEvent.id),
-                func.count(distinct(LineViewEvent.user_id)),
-            )
-            .join(LineViewEvent, LineViewEvent.line_id == BusLine.id)
-            .where(BusLine.is_active.is_(True), LineViewEvent.viewed_at >= start, LineViewEvent.viewed_at < end)
-            .group_by(BusLine.id, BusLine.line_name)
-            .order_by(func.count(LineViewEvent.id).desc(), BusLine.id)
-            .limit(limit)
-        )
+        conditions = [
+            BusLine.is_active.is_(True),
+            LineViewEvent.viewed_at >= start,
+            LineViewEvent.viewed_at < end,
+        ]
         if actor_scope == "passenger":
-            rows = self.session.execute(
+            conditions.append(LineViewEvent.actor_role == "passenger")
+
+        group_rows = list(
+            self.session.execute(
                 select(
-                    BusLine.id, BusLine.line_name, func.count(LineViewEvent.id),
+                    BusLine.city_code,
+                    BusLine.line_name,
+                    func.count(LineViewEvent.id),
                     func.count(distinct(LineViewEvent.user_id)),
                 )
                 .join(LineViewEvent, LineViewEvent.line_id == BusLine.id)
-                .where(
-                    BusLine.is_active.is_(True), LineViewEvent.actor_role == "passenger",
-                    LineViewEvent.viewed_at >= start, LineViewEvent.viewed_at < end,
-                )
-                .group_by(BusLine.id, BusLine.line_name)
-                .order_by(func.count(LineViewEvent.id).desc(), BusLine.id)
+                .where(*conditions)
+                .group_by(BusLine.city_code, BusLine.line_name)
+                .order_by(func.count(LineViewEvent.id).desc(), BusLine.line_name)
                 .limit(limit)
             )
-        return LinePopularityResponse(
-            items=[
-                LinePopularityItem(
-                    line_id=line_id,
-                    line_name=line_name,
-                    detail_view_count=view_count,
-                    unique_user_count=unique_users,
-                )
-                for line_id, line_name, view_count, unique_users in rows
-            ]
         )
+        if not group_rows:
+            return LinePopularityResponse(items=[])
+
+        target_keys = {_line_group_key(c, str(n)) for c, n, _v, _u in group_rows}
+        target_names = sorted({str(n) for _c, n, _v, _u in group_rows})
+        join_cond = (
+            (LineViewEvent.line_id == BusLine.id)
+            & (LineViewEvent.viewed_at >= start)
+            & (LineViewEvent.viewed_at < end)
+        )
+        if actor_scope == "passenger":
+            join_cond = join_cond & (LineViewEvent.actor_role == "passenger")
+
+        dir_rows = self.session.execute(
+            select(
+                BusLine.id,
+                BusLine.city_code,
+                BusLine.line_name,
+                BusLine.amap_name,
+                BusLine.start_stop_name,
+                BusLine.end_stop_name,
+                func.count(LineViewEvent.id),
+                func.count(distinct(LineViewEvent.user_id)),
+            )
+            .outerjoin(LineViewEvent, join_cond)
+            .where(BusLine.is_active.is_(True), BusLine.line_name.in_(target_names))
+            .group_by(
+                BusLine.id,
+                BusLine.city_code,
+                BusLine.line_name,
+                BusLine.amap_name,
+                BusLine.start_stop_name,
+                BusLine.end_stop_name,
+            )
+        )
+        dirs_by_key: dict[str, list[LinePopularityDirectionItem]] = defaultdict(list)
+        for line_id, row_city, line_name, amap_name, start_stop, end_stop, view_cnt, uniq_cnt in dir_rows:
+            key = _line_group_key(row_city, str(line_name))
+            if key not in target_keys:
+                continue
+            dirs_by_key[key].append(
+                LinePopularityDirectionItem(
+                    line_id=int(line_id),
+                    amap_name=str(amap_name),
+                    start_stop_name=start_stop,
+                    end_stop_name=end_stop,
+                    detail_view_count=int(view_cnt),
+                    unique_user_count=int(uniq_cnt),
+                )
+            )
+
+        items: list[LinePopularityItem] = []
+        for row_city, line_name, view_count, unique_users in group_rows:
+            key = _line_group_key(row_city, str(line_name))
+            dirs = dirs_by_key.get(key, [])
+            dirs.sort(
+                key=lambda d: (
+                    -d.detail_view_count,
+                    d.start_stop_name or "",
+                    d.end_stop_name or "",
+                    d.line_id,
+                )
+            )
+            rep_id = dirs[0].line_id if dirs else 0
+            items.append(
+                LinePopularityItem(
+                    line_id=rep_id,
+                    group_key=key,
+                    line_name=str(line_name),
+                    city_code=row_city,
+                    direction_count=len(dirs) if dirs else 1,
+                    detail_view_count=int(view_count),
+                    unique_user_count=int(unique_users),
+                    directions=dirs,
+                )
+            )
+        return LinePopularityResponse(items=items)
 
     def line_view_distribution(
         self,
@@ -298,6 +365,46 @@ class AnalyticsService:
         return LineViewDistributionResponse(
             line_id=line.id,
             line_name=line.line_name,
+            direction_count=1,
+            bucket=bucket,
+            actor_scope=actor_scope,
+            items=_distribution_items(viewed_times, start, end, bucket),
+        )
+
+    def line_view_distribution_by_name(
+        self,
+        name: str,
+        start_at: datetime,
+        end_at: datetime,
+        bucket: DistributionBucket,
+        actor_scope: ActorScope,
+    ) -> LineViewDistributionResponse | None:
+        clean_name = name.strip()
+        if not clean_name:
+            return None
+        lines = list(
+            self.session.scalars(
+                select(BusLine)
+                .where(BusLine.line_name == clean_name, BusLine.is_active.is_(True))
+                .order_by(BusLine.id)
+            )
+        )
+        if not lines:
+            return None
+        start, end = normalize_range(start_at, end_at)
+        line_ids = [line.id for line in lines]
+        statement = select(LineViewEvent.viewed_at).where(
+            LineViewEvent.line_id.in_(line_ids),
+            LineViewEvent.viewed_at >= start,
+            LineViewEvent.viewed_at < end,
+        )
+        if actor_scope == "passenger":
+            statement = statement.where(LineViewEvent.actor_role == "passenger")
+        viewed_times = list(self.session.scalars(statement))
+        return LineViewDistributionResponse(
+            line_id=lines[0].id,
+            line_name=lines[0].line_name,
+            direction_count=len(lines),
             bucket=bucket,
             actor_scope=actor_scope,
             items=_distribution_items(viewed_times, start, end, bucket),
@@ -420,20 +527,15 @@ class AnalyticsService:
         actor_scope: ActorScope = "all",
     ) -> FavoriteConversionResponse:
         start, end = normalize_range(start_at, end_at)
-        if target_type == "stop":
-            target_model = BusStop
-            target_name_col = BusStop.stop_name
-            event_model = StopViewEvent
-            event_fk = StopViewEvent.stop_id
-            fav_model = FavoriteStop
-            fav_fk = FavoriteStop.stop_id
-        else:
-            target_model = BusLine
-            target_name_col = BusLine.line_name
-            event_model = LineViewEvent
-            event_fk = LineViewEvent.line_id
-            fav_model = FavoriteLine
-            fav_fk = FavoriteLine.line_id
+        if target_type == "line":
+            return self._line_favorite_conversion(start, end, limit, min_views, actor_scope)
+
+        target_model = BusStop
+        target_name_col = BusStop.stop_name
+        event_model = StopViewEvent
+        event_fk = StopViewEvent.stop_id
+        fav_model = FavoriteStop
+        fav_fk = FavoriteStop.stop_id
 
         view_conditions = [
             target_model.is_active.is_(True),
@@ -521,6 +623,171 @@ class AnalyticsService:
             items=items[:limit],
         )
 
+    def _line_favorite_conversion(
+        self,
+        start: datetime,
+        end: datetime,
+        limit: int,
+        min_views: int,
+        actor_scope: ActorScope,
+    ) -> FavoriteConversionResponse:
+        join_cond = (
+            (LineViewEvent.line_id == BusLine.id)
+            & (LineViewEvent.viewed_at >= start)
+            & (LineViewEvent.viewed_at < end)
+        )
+        if actor_scope == "passenger":
+            join_cond = join_cond & (LineViewEvent.actor_role == "passenger")
+
+        dir_rows = list(
+            self.session.execute(
+                select(
+                    BusLine.id,
+                    BusLine.city_code,
+                    BusLine.line_name,
+                    BusLine.amap_name,
+                    BusLine.start_stop_name,
+                    BusLine.end_stop_name,
+                    func.count(LineViewEvent.id),
+                    func.count(distinct(LineViewEvent.user_id)),
+                )
+                .outerjoin(LineViewEvent, join_cond)
+                .where(BusLine.is_active.is_(True))
+                .group_by(
+                    BusLine.id,
+                    BusLine.city_code,
+                    BusLine.line_name,
+                    BusLine.amap_name,
+                    BusLine.start_stop_name,
+                    BusLine.end_stop_name,
+                )
+            )
+        )
+        total_views = sum(int(row[6]) for row in dir_rows)
+
+        viewer_conditions = [
+            BusLine.is_active.is_(True),
+            LineViewEvent.user_id.is_not(None),
+            LineViewEvent.viewed_at >= start,
+            LineViewEvent.viewed_at < end,
+        ]
+        if actor_scope == "passenger":
+            viewer_conditions.append(LineViewEvent.actor_role == "passenger")
+
+        viewer_rows = self.session.execute(
+            select(BusLine.city_code, BusLine.line_name, LineViewEvent.user_id)
+            .join(LineViewEvent, LineViewEvent.line_id == BusLine.id)
+            .where(*viewer_conditions)
+            .distinct()
+        )
+        viewer_users_by_group: dict[str, set[int]] = defaultdict(set)
+        for row_city, line_name, user_id in viewer_rows:
+            viewer_users_by_group[_line_group_key(row_city, str(line_name))].add(int(user_id))
+
+        fav_stmt = (
+            select(BusLine.id, BusLine.city_code, BusLine.line_name, FavoriteLine.user_id)
+            .join(FavoriteLine, FavoriteLine.line_id == BusLine.id)
+            .where(BusLine.is_active.is_(True))
+        )
+        if actor_scope == "passenger":
+            fav_stmt = fav_stmt.join(User, User.id == FavoriteLine.user_id).where(User.role == "passenger")
+        fav_rows = list(self.session.execute(fav_stmt))
+        total_favorites = len(fav_rows)
+
+        fav_count_by_dir: dict[int, int] = defaultdict(int)
+        fav_users_by_group: dict[str, set[int]] = defaultdict(set)
+        for line_id, row_city, line_name, user_id in fav_rows:
+            fav_count_by_dir[int(line_id)] += 1
+            fav_users_by_group[_line_group_key(row_city, str(line_name))].add(int(user_id))
+
+        dir_fav_viewer_rows = self.session.execute(
+            select(LineViewEvent.line_id, func.count(distinct(LineViewEvent.user_id)))
+            .join(BusLine, BusLine.id == LineViewEvent.line_id)
+            .join(
+                FavoriteLine,
+                (FavoriteLine.user_id == LineViewEvent.user_id)
+                & (FavoriteLine.line_id == LineViewEvent.line_id),
+            )
+            .where(*viewer_conditions)
+            .group_by(LineViewEvent.line_id)
+        )
+        dir_fav_viewers: dict[int, int] = {int(lid): int(cnt) for lid, cnt in dir_fav_viewer_rows}
+
+        grouped_dirs: dict[str, list[FavoriteConversionDirectionItem]] = defaultdict(list)
+        group_names: dict[str, str] = {}
+        for line_id, row_city, line_name, amap_name, start_stop, end_stop, view_cnt, uniq_cnt in dir_rows:
+            lid = int(line_id)
+            v_n = int(view_cnt)
+            u_n = int(uniq_cnt)
+            f_n = fav_count_by_dir.get(lid, 0)
+            fv_n = dir_fav_viewers.get(lid, 0)
+            rate = round(fv_n / u_n, 4) if u_n > 0 else 0.0
+            key = _line_group_key(row_city, str(line_name))
+            group_names[key] = str(line_name)
+            grouped_dirs[key].append(
+                FavoriteConversionDirectionItem(
+                    line_id=lid,
+                    amap_name=str(amap_name),
+                    start_stop_name=start_stop,
+                    end_stop_name=end_stop,
+                    detail_view_count=v_n,
+                    unique_viewer_count=u_n,
+                    favorite_count=f_n,
+                    favorited_viewer_count=fv_n,
+                    conversion_rate=rate,
+                )
+            )
+
+        items: list[FavoriteConversionItem] = []
+        for key, dirs in grouped_dirs.items():
+            group_views = sum(d.detail_view_count for d in dirs)
+            if group_views < min_views:
+                continue
+            dirs.sort(
+                key=lambda d: (
+                    -d.conversion_rate,
+                    -d.detail_view_count,
+                    d.start_stop_name or "",
+                    d.line_id,
+                )
+            )
+            viewers_set = viewer_users_by_group.get(key, set())
+            favs_set = fav_users_by_group.get(key, set())
+            unique_viewers = len(viewers_set)
+            favorited_viewers = len(viewers_set & favs_set)
+            group_fav_count = sum(d.favorite_count for d in dirs)
+            rate = round(favorited_viewers / unique_viewers, 4) if unique_viewers > 0 else 0.0
+            items.append(
+                FavoriteConversionItem(
+                    target_id=dirs[0].line_id,
+                    group_key=key,
+                    target_name=group_names[key],
+                    direction_count=len(dirs),
+                    detail_view_count=group_views,
+                    unique_viewer_count=unique_viewers,
+                    favorite_count=group_fav_count,
+                    favorited_viewer_count=favorited_viewers,
+                    conversion_rate=rate,
+                    directions=dirs,
+                )
+            )
+
+        items.sort(
+            key=lambda item: (
+                -item.conversion_rate,
+                -item.favorite_count,
+                -item.detail_view_count,
+                item.target_name,
+            )
+        )
+        return FavoriteConversionResponse(
+            target_type="line",
+            actor_scope=actor_scope,
+            total_views=total_views,
+            total_favorites=total_favorites,
+            items=items[:limit],
+        )
+
     def weekday_weekend_comparison(
         self,
         target_type: TargetType,
@@ -542,27 +809,31 @@ class AnalyticsService:
             event_fk = LineViewEvent.line_id
 
         clean_name = target_name.strip() if target_name else ""
-        resolved_id: int | None = None
+        matched_ids: list[int] | None = None
         resolved_name: str | None = None
+        matched_count: int | None = None
         if clean_name:
-            target_row = self.session.execute(
-                select(target_model.id, target_name_col).where(
-                    target_name_col == clean_name,
-                    target_model.is_active.is_(True),
+            target_rows = list(
+                self.session.execute(
+                    select(target_model.id, target_name_col).where(
+                        target_name_col == clean_name,
+                        target_model.is_active.is_(True),
+                    )
                 )
-            ).first()
-            if target_row is None:
+            )
+            if not target_rows:
                 return None
-            resolved_id = int(target_row[0])
-            resolved_name = str(target_row[1])
+            matched_ids = [int(row[0]) for row in target_rows]
+            resolved_name = str(target_rows[0][1])
+            matched_count = len(matched_ids)
 
         conditions = [
             target_model.is_active.is_(True),
             event_model.viewed_at >= start,
             event_model.viewed_at < end,
         ]
-        if resolved_id is not None:
-            conditions.append(target_model.id == resolved_id)
+        if matched_ids is not None:
+            conditions.append(target_model.id.in_(matched_ids))
         if actor_scope == "passenger":
             conditions.append(event_model.actor_role == "passenger")
 
@@ -609,6 +880,7 @@ class AnalyticsService:
         return WeekdayWeekendResponse(
             target_type=target_type,
             target_name=resolved_name,
+            matched_count=matched_count,
             actor_scope=actor_scope,
             weekday_days=weekday_days,
             weekend_days=weekend_days,

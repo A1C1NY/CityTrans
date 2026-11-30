@@ -50,11 +50,24 @@ class StopViewDistributionResponse(AnalyticsSchema):
     items: list[DistributionItem]
 
 
-class LinePopularityItem(AnalyticsSchema):
+class LinePopularityDirectionItem(AnalyticsSchema):
     line_id: int
-    line_name: str
+    amap_name: str
+    start_stop_name: str | None = None
+    end_stop_name: str | None = None
     detail_view_count: int = Field(description="线路详情访问次数")
     unique_user_count: int
+
+
+class LinePopularityItem(AnalyticsSchema):
+    line_id: int
+    group_key: str = ""
+    line_name: str
+    city_code: str | None = None
+    direction_count: int = 1
+    detail_view_count: int = Field(description="线路详情访问次数")
+    unique_user_count: int
+    directions: list[LinePopularityDirectionItem] = Field(default_factory=list)
 
 
 class LinePopularityResponse(AnalyticsSchema):
@@ -68,6 +81,7 @@ class LineViewDistributionResponse(AnalyticsSchema):
     metric_name: Literal["线路详情访问次数"] = "线路详情访问次数"
     line_id: int
     line_name: str
+    direction_count: int = 1
     bucket: DistributionBucket
     actor_scope: ActorScope
     items: list[DistributionItem]
@@ -88,14 +102,29 @@ class EntryPointDistributionResponse(AnalyticsSchema):
     items: list[EntryPointItem]
 
 
-class FavoriteConversionItem(AnalyticsSchema):
-    target_id: int
-    target_name: str
+class FavoriteConversionDirectionItem(AnalyticsSchema):
+    line_id: int
+    amap_name: str
+    start_stop_name: str | None = None
+    end_stop_name: str | None = None
     detail_view_count: int
     unique_viewer_count: int
     favorite_count: int
     favorited_viewer_count: int
     conversion_rate: float
+
+
+class FavoriteConversionItem(AnalyticsSchema):
+    target_id: int
+    group_key: str = ""
+    target_name: str
+    direction_count: int = 1
+    detail_view_count: int
+    unique_viewer_count: int
+    favorite_count: int
+    favorited_viewer_count: int
+    conversion_rate: float
+    directions: list[FavoriteConversionDirectionItem] = Field(default_factory=list)
 
 
 class FavoriteConversionResponse(AnalyticsSchema):
@@ -119,6 +148,7 @@ class WeekdayWeekendResponse(AnalyticsSchema):
     data_source: Literal["database"] = "database"
     target_type: TargetType
     target_name: str | None = None
+    matched_count: int | None = None
     actor_scope: ActorScope
     weekday_days: int
     weekend_days: int

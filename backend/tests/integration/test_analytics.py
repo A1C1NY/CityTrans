@@ -13,7 +13,7 @@ from app.api.routes.analytics import _bbox, weekday_weekend_comparison as weekda
 from app.core.time import SHANGHAI_TZ
 from app.geo.grid import parse_bbox
 from app.main import app
-from app.models.transit import BusStop
+from app.models.transit import BusLine, BusStop
 from app.services.analytics import (
     AnalyticsService,
     _distribution_items,
@@ -273,7 +273,7 @@ def test_weekday_weekend_comparison_calculates_daily_averages_and_handles_missin
     assert response.items[10].weekend_avg == 1.0
 
     missing_session = Mock()
-    missing_session.execute.return_value.first.return_value = None
+    missing_session.execute.return_value = []
     with pytest.raises(HTTPException) as not_found:
         weekday_weekend_route(
             session=missing_session,
@@ -285,6 +285,102 @@ def test_weekday_weekend_comparison_calculates_daily_averages_and_handles_missin
             name="不存在站",
         )
     assert not_found.value.status_code == 404
+
+
+def test_line_popularity_groups_directions_with_exact_uv_and_subtable() -> None:
+    # Query 1: grouped totals; Query 2: all active directions including 0-view direction
+    session = _MultiRowsSession(
+        [
+            [("021", "地铁11号线", 15, 3), ("021", "123路", 5, 2)],
+            [
+                (101, "021", "地铁11号线", "地铁11号线(迪士尼--嘉定北)", "迪士尼", "嘉定北", 15, 3),
+                (102, "021", "地铁11号线", "地铁11号线(嘉定北--迪士尼)", "嘉定北", "迪士尼", 0, 0),
+                (201, "021", "123路", "123路(A--B)", "A", "B", 5, 2),
+            ],
+        ]
+    )
+
+    res = AnalyticsService(session).line_popularity(  # type: ignore[arg-type]
+        _local(10), _local(11), limit=10, actor_scope="passenger"
+    )
+
+    assert len(res.items) == 2
+    line11 = res.items[0]
+    assert line11.line_name == "地铁11号线"
+    assert line11.direction_count == 2
+    assert line11.detail_view_count == 15
+    assert line11.unique_user_count == 3
+    assert [d.line_id for d in line11.directions] == [101, 102]
+    assert line11.directions[1].detail_view_count == 0
+    assert any("line_view_events.actor_role" in str(stmt) for stmt in session.statements)
+
+
+def test_line_favorite_conversion_deduplicates_viewers_and_favorites_across_directions() -> None:
+    # User 1 viewed dir 101 and favorited dir 102; User 2 viewed dir 102 (not favorited)
+    # Cross-direction: unique_viewer_count=2, favorited_viewer_count=1 -> conversion_rate=0.5
+    session = _MultiRowsSession(
+        [
+            # Query 1: all active directions + views
+            [
+                (101, "021", "地铁11号线", "地铁11号线(A--B)", "A", "B", 3, 1),
+                (102, "021", "地铁11号线", "地铁11号线(B--A)", "B", "A", 2, 1),
+                (201, "021", "冷门线", "冷门线(C--D)", "C", "D", 1, 1),
+            ],
+            # Query 2: distinct viewers per physical line
+            [("021", "地铁11号线", 1), ("021", "地铁11号线", 2), ("021", "冷门线", 3)],
+            # Query 3: active favorite lines
+            [(102, "021", "地铁11号线", 1)],
+            # Query 4: per-direction favorited viewers
+            [],
+        ]
+    )
+
+    res = AnalyticsService(session).favorite_conversion(  # type: ignore[arg-type]
+        "line", _local(10), _local(11), limit=10, min_views=2, actor_scope="all"
+    )
+
+    assert res.total_views == 6
+    assert res.total_favorites == 1
+    assert len(res.items) == 1
+    item = res.items[0]
+    assert item.target_name == "地铁11号线"
+    assert item.direction_count == 2
+    assert item.detail_view_count == 5
+    assert item.unique_viewer_count == 2
+    assert item.favorited_viewer_count == 1
+    assert item.favorite_count == 1
+    assert item.conversion_rate == 0.5
+    assert len(item.directions) == 2
+
+
+def test_line_view_distribution_by_name_and_weekday_weekend_merge_all_directions() -> None:
+    line_a = SimpleNamespace(id=101, line_name="地铁11号线")
+    line_b = SimpleNamespace(id=102, line_name="地铁11号线")
+    dist_session = Mock()
+    dist_session.scalars.side_effect = [
+        [line_a, line_b],
+        [_local(10, 8), _local(10, 8)],
+    ]
+
+    dist_res = AnalyticsService(dist_session).line_view_distribution_by_name(
+        "地铁11号线", _local(10), _local(11), "hour", "all"
+    )
+    assert dist_res is not None
+    assert dist_res.direction_count == 2
+    assert dist_res.items[8].detail_view_count == 2
+    second_stmt = str(dist_session.scalars.call_args_list[1].args[0])
+    assert "line_view_events.line_id IN" in second_stmt
+
+    ww_session = Mock()
+    ww_session.execute.return_value = [(101, "地铁11号线"), (102, "地铁11号线")]
+    ww_session.scalars.return_value = [_local(10, 9), _local(15, 11)]
+    ww_res = AnalyticsService(ww_session).weekday_weekend_comparison(
+        "line", _local(10), _local(17), "all", "地铁11号线"
+    )
+    assert ww_res is not None
+    assert ww_res.matched_count == 2
+    assert ww_res.weekday_total_views == 1
+    assert ww_res.weekend_total_views == 1
 
 
 def test_openapi_registers_deep_analytics_routes() -> None:
