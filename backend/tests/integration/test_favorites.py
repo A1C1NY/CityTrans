@@ -1,10 +1,11 @@
 """Stop and line favorite route behavior without a live database."""
 
-from datetime import datetime
+from datetime import datetime, time
 from decimal import Decimal
 from typing import Any
 from unittest.mock import Mock
 
+import app.api.routes.favorites as favorites_route_module
 from app.api.routes.favorites import (
     add_favorite_line,
     add_favorite_stop,
@@ -13,6 +14,7 @@ from app.api.routes.favorites import (
     remove_favorite_line,
     remove_favorite_stop,
 )
+from app.core.time import SHANGHAI_TZ
 from app.models.account import FavoriteLine, FavoriteStop, User
 from app.models.transit import BusLine, BusStop
 
@@ -101,3 +103,60 @@ def test_favorite_lists_include_objects_and_created_at() -> None:
     assert lines.total == 1
     assert lines.items[0].line.id == 19
     assert lines.items[0].created_at == created_at
+    assert lines.items[0].operating_status == "unknown"
+    assert lines.items[0].reverse_line_id is None
+
+
+def test_favorite_lines_include_operating_status_and_reverse_line_id(monkeypatch) -> None:
+    created_at = datetime(2026, 8, 9, 12, 30)  # noqa: DTZ001
+    monkeypatch.setattr(
+        favorites_route_module,
+        "now_shanghai",
+        lambda: datetime(2026, 8, 9, 22, 10, tzinfo=SHANGHAI_TZ),
+    )
+
+    def make_line(
+        line_id: int,
+        amap_id: str,
+        reverse_amap_id: str | None,
+        first: time | None,
+        last: time | None,
+    ) -> BusLine:
+        return BusLine(
+            id=line_id,
+            amap_line_id=amap_id,
+            amap_reverse_line_id=reverse_amap_id,
+            line_name=f"{line_id}路",
+            amap_name=f"{line_id}路(A--B)",
+            city_code="021",
+            first_departure_time=first,
+            last_departure_time=last,
+            polyline_raw="121.1,31.1;121.2,31.2",
+            is_active=True,
+        )
+
+    rows = [
+        (FavoriteLine(user_id=5, line_id=1, created_at=created_at), make_line(1, "A1", "A1R", time(5, 30), time(23, 30))),
+        (FavoriteLine(user_id=5, line_id=2, created_at=created_at), make_line(2, "A2", "A2R", time(6, 0), time(22, 30))),
+        (FavoriteLine(user_id=5, line_id=3, created_at=created_at), make_line(3, "A3", None, time(6, 0), time(21, 0))),
+        (FavoriteLine(user_id=5, line_id=4, created_at=created_at), make_line(4, "A4", None, None, None)),
+    ]
+
+    session: Any = Mock()
+    session.scalar.return_value = 4
+    first_result = Mock()
+    first_result.all.return_value = rows
+    second_result = Mock()
+    second_result.all.return_value = [("A1R", 101)]  # A2R not yet in local DB
+    session.execute.side_effect = [first_result, second_result]
+
+    res = list_favorite_lines(session, _user(), page=1, page_size=20)
+
+    assert res.total == 4
+    assert [item.operating_status for item in res.items] == [
+        "operating",
+        "closing_soon",
+        "closed",
+        "unknown",
+    ]
+    assert [item.reverse_line_id for item in res.items] == [101, None, None, None]

@@ -111,12 +111,12 @@
               >
                 <div class="result-main">
                   <div class="result-title-row">
-                    <span class="result-title">{{ group.line_name }}</span>
+                    <span class="result-title">{{ group.directions[0].line_name || group.line_name }}</span>
                     <span v-if="group.amap_type" class="badge">{{ group.amap_type }}</span>
                   </div>
                   <p class="result-meta">
                     <AppIcon name="route" :size="13" />
-                    {{ group.directions[0].start_stop_name || '—' }} → {{ group.directions[0].end_stop_name || '—' }}
+                    {{ formatDirectionLabel(group.directions[0]) }}
                   </p>
                   <p v-if="group.directions[0].first_departure_time" class="result-meta">
                     <AppIcon name="clock" :size="13" />
@@ -160,7 +160,7 @@
                     <div class="result-main">
                       <p class="direction-title">
                         <AppIcon name="route" :size="13" />
-                        {{ dir.start_stop_name || '—' }} → {{ dir.end_stop_name || '—' }}
+                        {{ formatDirectionLabel(dir) }}
                       </p>
                       <p v-if="dir.first_departure_time" class="result-meta">
                         <AppIcon name="clock" :size="13" />
@@ -216,7 +216,7 @@ import StopDetailModal from '../components/StopDetailModal.vue';
 import LineDetailModal from '../components/LineDetailModal.vue';
 import { apiRequest } from '../api/client';
 import { stopToLngLat } from '../geo/coords';
-import { groupLinesByName } from '../utils/lineGroups';
+import { groupLinesByName, formatDirectionLabel } from '../utils/lineGroups';
 import {
   favoritesState,
   isStopFavorite,
@@ -278,6 +278,7 @@ export default {
     if (!favoritesState.loaded) loadFavorites();
   },
   methods: {
+    formatDirectionLabel,
     displayName(item) {
       return this.searchType === 'stop'
         ? item.stop_name

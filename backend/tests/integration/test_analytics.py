@@ -288,14 +288,26 @@ def test_weekday_weekend_comparison_calculates_daily_averages_and_handles_missin
 
 
 def test_line_popularity_groups_directions_with_exact_uv_and_subtable() -> None:
-    # Query 1: grouped totals; Query 2: all active directions including 0-view direction
+    # Query 1: all active directions + views (includes 地铁4号线内圈 & 外圈 -> 地铁4号线)
+    # Query 2: distinct (line_id, user_id) for top directions
     session = _MultiRowsSession(
         [
-            [("021", "地铁11号线", 15, 3), ("021", "123路", 5, 2)],
             [
-                (101, "021", "地铁11号线", "地铁11号线(迪士尼--嘉定北)", "迪士尼", "嘉定北", 15, 3),
+                (101, "021", "地铁11号线", "地铁11号线(迪士尼--嘉定北)", "迪士尼", "嘉定北", 15, 2),
                 (102, "021", "地铁11号线", "地铁11号线(嘉定北--迪士尼)", "嘉定北", "迪士尼", 0, 0),
+                (301, "021", "地铁4号线内圈", "地铁4号线内圈(宜山路--宜山路)", "宜山路", "宜山路", 6, 2),
+                (302, "021", "地铁4号线外圈", "地铁4号线外圈(宜山路--宜山路)", "宜山路", "宜山路", 4, 2),
                 (201, "021", "123路", "123路(A--B)", "A", "B", 5, 2),
+            ],
+            [
+                (101, 1),
+                (101, 2),
+                (301, 1),
+                (301, 2),
+                (302, 2),
+                (302, 3),  # user 2 viewed both 内圈 and 外圈 -> exact UV for 地铁4号线 is 3
+                (201, 1),
+                (201, 4),
             ],
         ]
     )
@@ -304,14 +316,21 @@ def test_line_popularity_groups_directions_with_exact_uv_and_subtable() -> None:
         _local(10), _local(11), limit=10, actor_scope="passenger"
     )
 
-    assert len(res.items) == 2
+    assert len(res.items) == 3
     line11 = res.items[0]
     assert line11.line_name == "地铁11号线"
     assert line11.direction_count == 2
     assert line11.detail_view_count == 15
-    assert line11.unique_user_count == 3
+    assert line11.unique_user_count == 2
     assert [d.line_id for d in line11.directions] == [101, 102]
     assert line11.directions[1].detail_view_count == 0
+
+    line4 = res.items[1]
+    assert line4.line_name == "地铁4号线"
+    assert line4.direction_count == 2
+    assert line4.detail_view_count == 10
+    assert line4.unique_user_count == 3
+    assert [d.line_name for d in line4.directions] == ["地铁4号线内圈", "地铁4号线外圈"]
     assert any("line_view_events.actor_role" in str(stmt) for stmt in session.statements)
 
 
@@ -354,21 +373,21 @@ def test_line_favorite_conversion_deduplicates_viewers_and_favorites_across_dire
 
 
 def test_line_view_distribution_by_name_and_weekday_weekend_merge_all_directions() -> None:
-    line_a = SimpleNamespace(id=101, line_name="地铁11号线")
-    line_b = SimpleNamespace(id=102, line_name="地铁11号线")
     dist_session = Mock()
-    dist_session.scalars.side_effect = [
-        [line_a, line_b],
-        [_local(10, 8), _local(10, 8)],
+    dist_session.execute.side_effect = [
+        [],  # exact match empty for "地铁4号线"
+        [(301, "地铁4号线内圈"), (302, "地铁4号线外圈"), (303, "上海地铁4号线接驳线")],
     ]
+    dist_session.scalars.return_value = [_local(10, 8), _local(10, 8)]
 
     dist_res = AnalyticsService(dist_session).line_view_distribution_by_name(
-        "地铁11号线", _local(10), _local(11), "hour", "all"
+        "地铁4号线", _local(10), _local(11), "hour", "all"
     )
     assert dist_res is not None
+    assert dist_res.line_name == "地铁4号线"
     assert dist_res.direction_count == 2
     assert dist_res.items[8].detail_view_count == 2
-    second_stmt = str(dist_session.scalars.call_args_list[1].args[0])
+    second_stmt = str(dist_session.scalars.call_args.args[0])
     assert "line_view_events.line_id IN" in second_stmt
 
     ww_session = Mock()

@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.core.service_hours import OperatingStatus
 from app.schemas.transit import LineItem, StopItem
 
 Role = Literal["passenger", "analyst", "admin"]
@@ -45,6 +46,8 @@ class FavoriteStopItem(BaseModel):
 class FavoriteLineItem(BaseModel):
     created_at: datetime
     line: LineItem
+    operating_status: OperatingStatus = "unknown"
+    reverse_line_id: int | None = None
 
 
 class FavoriteStopListResponse(BaseModel):

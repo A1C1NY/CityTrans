@@ -52,6 +52,7 @@ class StopViewDistributionResponse(AnalyticsSchema):
 
 class LinePopularityDirectionItem(AnalyticsSchema):
     line_id: int
+    line_name: str = ""
     amap_name: str
     start_stop_name: str | None = None
     end_stop_name: str | None = None
@@ -104,6 +105,7 @@ class EntryPointDistributionResponse(AnalyticsSchema):
 
 class FavoriteConversionDirectionItem(AnalyticsSchema):
     line_id: int
+    line_name: str = ""
     amap_name: str
     start_stop_name: str | None = None
     end_stop_name: str | None = None

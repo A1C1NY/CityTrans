@@ -6,6 +6,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.service_hours import OperatingStatus
+
 DataSource = Literal["database", "amap"]
 
 
@@ -87,6 +89,9 @@ class LineResponse(TransitSchema):
     data_source: DataSource
     ingestion_run_id: int | None = None
     line: LineItem
+    operating_status: OperatingStatus = "unknown"
+    reverse_line_id: int | None = None
+    reverse_amap_name: str | None = None
 
 
 class LineStopsResponse(TransitSchema):

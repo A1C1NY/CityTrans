@@ -3,6 +3,8 @@
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
+from app.core.service_hours import line_operating_status
+from app.core.time import now_shanghai
 from app.geo.coord import gcj02_to_wgs84
 from app.geo.geojson import feature_collection, line_feature, point_feature
 from app.integrations.amap.parser import normalize_name
@@ -147,10 +149,34 @@ class TransitService:
     def line_response(
         self, line: BusLine, *, data_source: DataSource, ingestion_run_id: int | None = None
     ) -> LineResponse:
+        status = line_operating_status(
+            line.first_departure_time,
+            line.last_departure_time,
+            now_shanghai().time(),
+        )
+        reverse_line_id: int | None = None
+        reverse_amap_name: str | None = None
+        if (
+            line.loop_flag is not True
+            and line.amap_reverse_line_id
+            and line.amap_reverse_line_id != line.amap_line_id
+        ):
+            rev_row = self.session.execute(
+                select(BusLine.id, BusLine.amap_name).where(
+                    BusLine.amap_line_id == line.amap_reverse_line_id,
+                    BusLine.is_active.is_(True),
+                )
+            ).first()
+            if rev_row is not None:
+                reverse_line_id = int(rev_row[0])
+                reverse_amap_name = str(rev_row[1])
         return LineResponse(
             data_source=data_source,
             ingestion_run_id=ingestion_run_id,
             line=self.line_item(line),
+            operating_status=status,
+            reverse_line_id=reverse_line_id,
+            reverse_amap_name=reverse_amap_name,
         )
 
     def line_stops_response(

@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 from contextlib import AbstractContextManager
+from datetime import datetime, time
 from decimal import Decimal
 from typing import Self
+from unittest.mock import Mock
 
 import pytest
 from fastapi import HTTPException
 
+import app.services.transit as transit_service_module
 from app.api.routes import lines as line_routes
 from app.api.routes import stops as stop_routes
+from app.core.time import SHANGHAI_TZ
 from app.models.transit import BusLine, BusStop
 from app.services.on_demand_sync import TransitNotFound, TransitUpstreamError
+from app.services.transit import TransitService
 
 
 class _Session(AbstractContextManager["_Session"]):
@@ -146,3 +151,49 @@ def test_line_by_amap_maps_service_errors_to_http_contract(
 
     assert raised.value.status_code == status_code
     assert raised.value.detail["code"] == code
+
+
+def test_line_response_resolves_exact_reverse_line_and_skips_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        transit_service_module,
+        "now_shanghai",
+        lambda: datetime(2026, 8, 9, 22, 10, tzinfo=SHANGHAI_TZ),
+    )
+
+    session = Mock()
+    session.execute.return_value.first.return_value = (49, "地铁11号线(嘉定北--迪士尼)")
+    line_11 = BusLine(
+        id=48,
+        amap_line_id="310100027602",
+        amap_reverse_line_id="310100027601",
+        line_name="地铁11号线",
+        amap_name="地铁11号线(迪士尼--嘉定北)",
+        city_code="021",
+        first_departure_time=time(6, 0),
+        last_departure_time=time(22, 30),
+        loop_flag=False,
+        polyline_raw="121.1,31.1;121.2,31.2",
+        is_active=True,
+    )
+    res = TransitService(session).line_response(line_11, data_source="database")
+    assert res.operating_status == "closing_soon"
+    assert res.reverse_line_id == 49
+    assert res.reverse_amap_name == "地铁11号线(嘉定北--迪士尼)"
+
+    loop_session = Mock()
+    loop_line = BusLine(
+        id=99,
+        amap_line_id="LOOP1",
+        amap_reverse_line_id="LOOP1R",
+        line_name="环线1路",
+        amap_name="环线1路(环线)",
+        city_code="021",
+        loop_flag=True,
+        polyline_raw="121.1,31.1;121.2,31.2",
+        is_active=True,
+    )
+    loop_res = TransitService(loop_session).line_response(loop_line, data_source="database")
+    assert loop_res.reverse_line_id is None
+    loop_session.execute.assert_not_called()

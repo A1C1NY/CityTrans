@@ -9,6 +9,7 @@ from typing import Literal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.line_names import canonical_line_name, line_group_key
 from app.core.service_hours import is_operating_at_hour, is_overnight
 from app.geo.distance import haversine_meters, polyline_length_km
 from app.models.transit import BusLine, BusLinePathPoint, BusLineStop, BusStop
@@ -46,10 +47,6 @@ def _clean_filter(value: str | None) -> str | None:
         return None
     stripped = value.strip()
     return stripped or None
-
-
-def _line_group_key(city_code: str | None, line_name: str) -> str:
-    return f"{(city_code or '').strip()}::{line_name.strip()}"
 
 
 def _share(count: int, total: int) -> float:
@@ -286,10 +283,10 @@ class LineAnalyticsService:
                 min_stop_spacing_m=min_spacing,
                 max_stop_spacing_m=max_spacing,
             )
-            key = _line_group_key(row_city_code, str(line_name))
+            key = line_group_key(row_city_code, str(line_name))
             if key not in grouped_dirs:
                 grouped_dirs[key] = []
-                group_meta[key] = (str(line_name), line_type, row_city_code)
+                group_meta[key] = (canonical_line_name(str(line_name)), line_type, row_city_code)
             else:
                 prev_name, prev_type, prev_city = group_meta[key]
                 if not prev_type and line_type:
@@ -433,7 +430,7 @@ class LineAnalyticsService:
         )
         groups: dict[str, list[tuple[int, time, time]]] = {}
         for line_id_raw, row_city, line_name, first_t, last_t in rows:
-            key = _line_group_key(row_city, str(line_name))
+            key = line_group_key(row_city, str(line_name))
             if key not in groups:
                 groups[key] = []
             if first_t is not None and last_t is not None:
@@ -533,7 +530,7 @@ class LineAnalyticsService:
         for t, row_city, line_name in type_rows:
             t_clean = str(t).strip()
             if t_clean:
-                type_groups[t_clean].add(_line_group_key(row_city, str(line_name)))
+                type_groups[t_clean].add(line_group_key(row_city, str(line_name)))
         available_types = [
             t for t, _keys in sorted(type_groups.items(), key=lambda pair: (-len(pair[1]), pair[0]))
         ]
@@ -555,7 +552,7 @@ class LineAnalyticsService:
         )
         grouped_rows: dict[str, list[tuple]] = defaultdict(list)
         for row in rows:
-            grouped_rows[_line_group_key(row[0], str(row[1]))].append(row)
+            grouped_rows[line_group_key(row[0], str(row[1]))].append(row)
 
         total_directions = len(rows)
         total_lines = len(grouped_rows)

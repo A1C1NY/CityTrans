@@ -151,6 +151,29 @@ def test_line_attributes_deduplicates_physical_lines_across_directions() -> None
     assert loop_map == {"常规线路": 2, "环线": 1, "未标注": 1}
 
 
+def test_ring_suffix_lines_merge_into_single_physical_line() -> None:
+    lines_batch = [
+        (32, "地铁4号线外圈", "地铁4号线外圈(宜山路--宜山路)", "地铁", "021", "宜山路", "宜山路", True, Decimal("33.700")),
+        (33, "地铁4号线内圈", "地铁4号线内圈(宜山路--宜山路)", "地铁", "021", "宜山路", "宜山路", True, Decimal("33.700")),
+    ]
+    stops_batch = [
+        (32, 1, Decimal("121.42"), Decimal("31.18")),
+        (32, 2, Decimal("121.44"), Decimal("31.19")),
+        (33, 1, Decimal("121.42"), Decimal("31.18")),
+        (33, 2, Decimal("121.44"), Decimal("31.19")),
+    ]
+    session = _MultiBatchSession([lines_batch, stops_batch])
+
+    res = LineAnalyticsService(session).line_quality(amap_type="地铁", limit=10)  # type: ignore[arg-type]
+
+    assert res.total_lines == 1
+    assert res.total_directions == 2
+    assert res.excluded_loop_lines == 1
+    assert res.items[0].line_name == "地铁4号线"
+    assert res.items[0].direction_count == 2
+    assert sorted(d.line_name for d in res.items[0].directions) == ["地铁4号线内圈", "地铁4号线外圈"]
+
+
 def test_openapi_registers_line_quality_routes() -> None:
     paths = app.openapi()["paths"]
     assert "/api/analytics/lines/quality" in paths

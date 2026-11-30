@@ -5,6 +5,8 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.dependencies import CurrentUser, SessionDep
+from app.core.service_hours import line_operating_status
+from app.core.time import now_shanghai
 from app.models.account import FavoriteLine, FavoriteStop
 from app.models.transit import BusLine, BusStop
 from app.schemas.auth import (
@@ -153,6 +155,22 @@ def list_favorite_lines(
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
+    reverse_amap_ids = {
+        line.amap_reverse_line_id
+        for _favorite, line in rows
+        if line.amap_reverse_line_id
+    }
+    reverse_map: dict[str, int] = {}
+    if reverse_amap_ids:
+        rev_rows = session.execute(
+            select(BusLine.amap_line_id, BusLine.id).where(
+                BusLine.amap_line_id.in_(reverse_amap_ids),
+                BusLine.is_active.is_(True),
+            )
+        ).all()
+        reverse_map = {str(amap_id): int(lid) for amap_id, lid in rev_rows}
+
+    current_time = now_shanghai().time()
     return FavoriteLineListResponse(
         page=page,
         page_size=page_size,
@@ -161,6 +179,16 @@ def list_favorite_lines(
             FavoriteLineItem(
                 created_at=favorite.created_at,
                 line=LineItem.model_validate(line),
+                operating_status=line_operating_status(
+                    line.first_departure_time,
+                    line.last_departure_time,
+                    current_time,
+                ),
+                reverse_line_id=(
+                    reverse_map.get(line.amap_reverse_line_id)
+                    if line.amap_reverse_line_id
+                    else None
+                ),
             )
             for favorite, line in rows
         ],

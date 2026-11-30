@@ -82,9 +82,9 @@
                 >
                   <span class="line-color" :style="{ background: lineColor(group.directions[0]) }" />
                   <div class="line-row-main">
-                    <span class="line-name">{{ group.line_name }}</span>
+                    <span class="line-name">{{ group.directions[0].line_name || group.line_name }}</span>
                     <span class="line-meta">
-                      {{ group.directions[0].start_stop_name || '—' }} → {{ group.directions[0].end_stop_name || '—' }}
+                      {{ formatDirectionLabel(group.directions[0]) }}
                     </span>
                   </div>
                   <FavoriteButton
@@ -100,9 +100,9 @@
                 >
                   <span class="line-color is-muted" />
                   <div class="line-row-main">
-                    <span class="line-name">{{ group.line_name }}</span>
+                    <span class="line-name">{{ group.directions[0].line_name || group.line_name }}</span>
                     <span class="line-meta">
-                      {{ group.directions[0].start_stop_name || '—' }} → {{ group.directions[0].end_stop_name || '—' }}
+                      {{ formatDirectionLabel(group.directions[0]) }}
                     </span>
                   </div>
                   <span class="badge badge-warning">点击补全</span>
@@ -136,7 +136,7 @@
                   >
                     <div class="line-row-main">
                       <span class="line-meta is-dir">
-                        {{ dir.start_stop_name || '—' }} → {{ dir.end_stop_name || '—' }}
+                        {{ formatDirectionLabel(dir) }}
                       </span>
                     </div>
                     <FavoriteButton
@@ -167,7 +167,7 @@ import FavoriteButton from './FavoriteButton.vue';
 import MapCanvas from './MapCanvas.vue';
 import { apiRequest } from '../api/client';
 import { stopToLngLat } from '../geo/coords';
-import { groupLinesByName } from '../utils/lineGroups';
+import { groupLinesByName, formatDirectionLabel } from '../utils/lineGroups';
 import {
   isStopFavorite,
   isLineFavorite,
@@ -236,6 +236,7 @@ export default {
   },
   methods: {
     isLineFavorite,
+    formatDirectionLabel,
     toggleGroup(key) {
       this.$set(this.expandedGroups, key, !this.expandedGroups[key]);
     },

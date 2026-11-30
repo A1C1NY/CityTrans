@@ -63,24 +63,58 @@
           <span>在线路详情中点击收藏即可加入这里</span>
         </div>
 
-        <div v-else class="fav-grid">
-          <article
-            v-for="item in lines"
-            :key="item.line.id"
-            class="fav-card card"
-            @click="openLine(item.line.id)"
-          >
-            <div class="fav-card-head">
-              <span class="fav-icon"><AppIcon name="route" :size="16" /></span>
-              <FavoriteButton active @toggle="removeLine(item.line.id)" />
-            </div>
-            <h3 class="fav-title">{{ item.line.line_name || item.line.amap_name }}</h3>
-            <p class="fav-meta">
-              {{ item.line.start_stop_name || '—' }} → {{ item.line.end_stop_name || '—' }}
-            </p>
-            <p class="fav-foot">收藏于 {{ formatDate(item.created_at) }}</p>
-          </article>
-        </div>
+        <template v-else>
+          <div class="filter-bar">
+            <button
+              v-for="opt in statusFilterOptions"
+              :key="opt.key"
+              class="filter-pill"
+              :class="{ 'is-active': statusFilter === opt.key }"
+              type="button"
+              @click="statusFilter = opt.key"
+            >
+              <span>{{ opt.label }}</span>
+              <span class="filter-pill-count">{{ opt.count }}</span>
+            </button>
+          </div>
+
+          <div v-if="!filteredLines.length" class="empty-state card">
+            <AppIcon name="filter" :size="24" />
+            <strong>当前状态下没有收藏线路</strong>
+            <span>可切换上方运营状态筛选，或查看全部收藏线路</span>
+            <button class="btn btn-secondary reset-btn" type="button" @click="statusFilter = 'all'">
+              查看全部
+            </button>
+          </div>
+
+          <div v-else class="fav-grid">
+            <article
+              v-for="item in filteredLines"
+              :key="item.line.id"
+              class="fav-card card"
+              @click="openLine(item.line.id)"
+            >
+              <div class="fav-card-head">
+                <div class="fav-card-left">
+                  <span class="fav-icon"><AppIcon name="route" :size="16" /></span>
+                  <span class="status-badge" :class="statusClass(item.operating_status)">
+                    {{ statusLabel(item.operating_status) }}
+                  </span>
+                </div>
+                <FavoriteButton active @toggle="removeLine(item.line.id)" />
+              </div>
+              <h3 class="fav-title">{{ item.line.line_name || item.line.amap_name }}</h3>
+              <p class="fav-meta">
+                {{ item.line.start_stop_name || '—' }} → {{ item.line.end_stop_name || '—' }}
+              </p>
+              <p class="fav-schedule">
+                <AppIcon name="clock" :size="12" />
+                <span>{{ formatSchedule(item.line) }}</span>
+              </p>
+              <p class="fav-foot">收藏于 {{ formatDate(item.created_at) }}</p>
+            </article>
+          </div>
+        </template>
       </div>
     </template>
 
@@ -115,6 +149,7 @@ export default {
     return {
       loading: false,
       activeTab: 'stops',
+      statusFilter: 'all',
       stops: [],
       lines: [],
       stopModal: { visible: false, id: null },
@@ -127,6 +162,25 @@ export default {
         { key: 'stops', label: '收藏站点' },
         { key: 'lines', label: '收藏线路' }
       ];
+    },
+    statusFilterOptions() {
+      const counts = { operating: 0, closing_soon: 0, closed: 0, unknown: 0 };
+      for (const item of this.lines) {
+        const key = item.operating_status || 'unknown';
+        if (Object.prototype.hasOwnProperty.call(counts, key)) counts[key] += 1;
+        else counts.unknown += 1;
+      }
+      return [
+        { key: 'all', label: '全部', count: this.lines.length },
+        { key: 'operating', label: '运营中', count: counts.operating },
+        { key: 'closing_soon', label: '即将末班', count: counts.closing_soon },
+        { key: 'closed', label: '已停运', count: counts.closed },
+        { key: 'unknown', label: '首末班未知', count: counts.unknown }
+      ];
+    },
+    filteredLines() {
+      if (this.statusFilter === 'all') return this.lines;
+      return this.lines.filter((item) => (item.operating_status || 'unknown') === this.statusFilter);
     }
   },
   created() {
@@ -136,6 +190,29 @@ export default {
     formatDate(value) {
       if (!value) return '—';
       return new Date(value).toLocaleDateString('zh-CN');
+    },
+    statusLabel(status) {
+      return {
+        operating: '运营中',
+        closing_soon: '30分钟内末班',
+        closed: '已停运',
+        unknown: '首末班未知'
+      }[status] || '首末班未知';
+    },
+    statusClass(status) {
+      return {
+        operating: 'badge-op',
+        closing_soon: 'badge-soon',
+        closed: 'badge-closed',
+        unknown: 'badge-muted'
+      }[status] || 'badge-muted';
+    },
+    formatSchedule(line) {
+      if (!line || !line.first_departure_time || !line.last_departure_time) {
+        return '首末班未知';
+      }
+      const trimTime = (val) => String(val).slice(0, 5);
+      return `首末班 ${trimTime(line.first_departure_time)} - ${trimTime(line.last_departure_time)}`;
     },
     async load() {
       this.loading = true;
@@ -297,5 +374,105 @@ export default {
   border-top: 1px solid var(--ink-100);
   font-size: 11.5px;
   color: var(--ink-400);
+}
+
+.fav-card-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.badge-op {
+  background: #ecfdf3;
+  color: #027a48;
+  border: 1px solid #abefc6;
+}
+
+.badge-soon {
+  background: #fffaeb;
+  color: #b54708;
+  border: 1px solid #fedf89;
+}
+
+.badge-closed {
+  background: #fef3f2;
+  color: #b42318;
+  border: 1px solid #fecdca;
+}
+
+.badge-muted {
+  background: var(--ink-100);
+  color: var(--ink-500);
+  border: 1px solid var(--ink-200);
+}
+
+.fav-schedule {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--ink-600);
+  font-variant-numeric: tabular-nums;
+}
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--ink-200);
+  border-radius: 999px;
+  background: var(--white);
+  color: var(--ink-600);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.filter-pill:hover {
+  border-color: var(--blue-300);
+  color: var(--ink-900);
+}
+
+.filter-pill.is-active {
+  border-color: var(--blue-500);
+  background: var(--blue-50);
+  color: var(--blue-700);
+}
+
+.filter-pill-count {
+  font-size: 11px;
+  color: var(--ink-400);
+  font-variant-numeric: tabular-nums;
+}
+
+.filter-pill.is-active .filter-pill-count {
+  color: var(--blue-600);
+}
+
+.reset-btn {
+  margin-top: 8px;
 }
 </style>

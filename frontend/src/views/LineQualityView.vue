@@ -123,7 +123,7 @@
                   <tr v-for="dir in row.directions" :key="dir.line_id">
                     <td>
                       <button class="link-btn" type="button" @click.stop="openLine(dir.line_id)">
-                        {{ dir.start_stop_name || '—' }} → {{ dir.end_stop_name || '—' }}
+                        {{ formatDirectionLabel(dir) }}
                       </button>
                     </td>
                     <td class="num-col">{{ dir.distance_km }}</td>
@@ -231,7 +231,7 @@
                   <tr v-for="dir in row.directions" :key="dir.line_id">
                     <td>
                       <button class="link-btn" type="button" @click.stop="openLine(dir.line_id)">
-                        {{ dir.start_stop_name || '—' }} → {{ dir.end_stop_name || '—' }}
+                        {{ formatDirectionLabel(dir) }}
                       </button>
                     </td>
                     <td class="num-col">{{ dir.stop_count }}</td>
@@ -381,6 +381,7 @@ import LineDetailModal from '../components/LineDetailModal.vue';
 import ResultPanel from '../components/ResultPanel.vue';
 import StopDetailModal from '../components/StopDetailModal.vue';
 import { apiRequest } from '../api/client';
+import { formatDirectionLabel } from '../utils/lineGroups';
 
 const BLUE = '#1f6fc4';
 const BLUE_DARK = '#175a9f';
@@ -513,6 +514,7 @@ export default {
     this.loadAll();
   },
   methods: {
+    formatDirectionLabel,
     canExpandGroup(row) {
       return Boolean(row && row.directions && row.directions.length > 1);
     },
