@@ -40,16 +40,7 @@ def _transform_longitude(longitude: float, latitude: float) -> float:
     ) * 2.0 / 3.0
 
 
-def gcj02_to_wgs84(longitude: float, latitude: float) -> tuple[float, float]:
-    """Convert a GCJ-02 point to an approximate WGS84 point.
-
-    Coordinates outside mainland China's GCJ-02 coverage are returned unchanged.
-    """
-
-    _validate(longitude, latitude)
-    if is_outside_china(longitude, latitude):
-        return longitude, latitude
-
+def _delta(longitude: float, latitude: float) -> tuple[float, float]:
     delta_latitude = _transform_latitude(longitude - 105.0, latitude - 35.0)
     delta_longitude = _transform_longitude(longitude - 105.0, latitude - 35.0)
     rad_latitude = latitude / 180.0 * pi
@@ -62,7 +53,33 @@ def gcj02_to_wgs84(longitude: float, latitude: float) -> tuple[float, float]:
     delta_longitude = (
         delta_longitude * 180.0 / (_A / sqrt_magic * cos(rad_latitude) * pi)
     )
-    mapped_latitude = latitude + delta_latitude
-    mapped_longitude = longitude + delta_longitude
-    return longitude * 2 - mapped_longitude, latitude * 2 - mapped_latitude
+    return delta_longitude, delta_latitude
+
+
+def gcj02_to_wgs84(longitude: float, latitude: float) -> tuple[float, float]:
+    """Convert a GCJ-02 point to an approximate WGS84 point.
+
+    Coordinates outside mainland China's GCJ-02 coverage are returned unchanged.
+    """
+
+    _validate(longitude, latitude)
+    if is_outside_china(longitude, latitude):
+        return longitude, latitude
+
+    delta_longitude, delta_latitude = _delta(longitude, latitude)
+    return longitude - delta_longitude, latitude - delta_latitude
+
+
+def wgs84_to_gcj02(longitude: float, latitude: float) -> tuple[float, float]:
+    """Convert a WGS84 point to an approximate GCJ-02 point.
+
+    Coordinates outside mainland China's GCJ-02 coverage are returned unchanged.
+    """
+
+    _validate(longitude, latitude)
+    if is_outside_china(longitude, latitude):
+        return longitude, latitude
+
+    delta_longitude, delta_latitude = _delta(longitude, latitude)
+    return longitude + delta_longitude, latitude + delta_latitude
 

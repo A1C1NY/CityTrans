@@ -10,6 +10,8 @@ from app.db.session import get_session_factory
 from app.integrations.amap.client import AmapClient
 from app.schemas.events import StopViewEntryPoint
 from app.schemas.transit import (
+    CoordinateSystem,
+    NearbyStopsResponse,
     StopItem,
     StopLinesResponse,
     StopResponse,
@@ -21,6 +23,7 @@ from app.services.on_demand_sync import (
     TransitUpstreamError,
 )
 from app.services.transit import TransitService
+from app.services.trip_planner import TripPlannerService
 from app.services.view_events import StopViewEventService
 
 router = APIRouter(prefix="/stops", tags=["stops"])
@@ -58,6 +61,26 @@ def search_stops(
         data_source="amap" if run_id else "database",
         ingestion_run_id=run_id,
         items=[StopItem.model_validate(item) for item in items],
+    )
+
+
+@router.get("/nearby", response_model=NearbyStopsResponse)
+def nearby_stops(
+    session: SessionDep,
+    longitude: float = Query(ge=-180, le=180),
+    latitude: float = Query(ge=-90, le=90),
+    radius_m: int = Query(default=500, ge=100, le=3000),
+    coordinate_system: CoordinateSystem = "WGS84",
+    city_code: str | None = Query(default=None, pattern=r"^[0-9]{3,6}$"),
+    limit: int = Query(default=30, ge=1, le=100),
+) -> NearbyStopsResponse:
+    return TripPlannerService(session).nearby_stops(
+        longitude,
+        latitude,
+        radius_m=radius_m,
+        coordinate_system=coordinate_system,
+        city_code=city_code,
+        limit=limit,
     )
 
 

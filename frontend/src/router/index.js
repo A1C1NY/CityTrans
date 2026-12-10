@@ -5,6 +5,7 @@ import AppLayout from '../layouts/AppLayout.vue';
 import LoginView from '../views/LoginView.vue';
 import SearchView from '../views/SearchView.vue';
 import FavoritesView from '../views/FavoritesView.vue';
+import TripAssistantView from '../views/TripAssistantView.vue';
 import HeatmapView from '../views/HeatmapView.vue';
 import AnalyticsView from '../views/AnalyticsView.vue';
 import LineQualityView from '../views/LineQualityView.vue';
@@ -22,6 +23,7 @@ const routes = [
       { path: '', redirect: 'search' },
       { path: 'search', name: 'search', component: SearchView, meta: { title: '站点搜索' } },
       { path: 'favorites', name: 'favorites', component: FavoritesView, meta: { title: '我的收藏' } },
+      { path: 'trip', name: 'trip', component: TripAssistantView, meta: { title: '出行助手' } },
       {
         path: 'heatmap',
         name: 'heatmap',

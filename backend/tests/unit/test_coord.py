@@ -1,6 +1,6 @@
 import pytest
 
-from app.geo.coord import gcj02_to_wgs84, is_outside_china
+from app.geo.coord import gcj02_to_wgs84, is_outside_china, wgs84_to_gcj02
 from app.geo.geojson import feature_collection, line_feature, point_feature
 
 
@@ -14,6 +14,17 @@ def test_shanghai_gcj02_coordinate_is_shifted_to_wgs84() -> None:
 def test_coordinate_outside_china_is_not_modified() -> None:
     assert is_outside_china(-0.1276, 51.5072) is True
     assert gcj02_to_wgs84(-0.1276, 51.5072) == (-0.1276, 51.5072)
+    assert wgs84_to_gcj02(-0.1276, 51.5072) == (-0.1276, 51.5072)
+
+
+def test_wgs84_and_gcj02_roundtrip_accuracy() -> None:
+    wgs_lon, wgs_lat = 121.475108, 31.232687
+    gcj_lon, gcj_lat = wgs84_to_gcj02(wgs_lon, wgs_lat)
+    back_lon, back_lat = gcj02_to_wgs84(gcj_lon, gcj_lat)
+
+    assert gcj_lon > wgs_lon
+    assert back_lon == pytest.approx(wgs_lon, abs=1e-4)
+    assert back_lat == pytest.approx(wgs_lat, abs=1e-4)
 
 
 def test_invalid_coordinate_is_rejected() -> None:

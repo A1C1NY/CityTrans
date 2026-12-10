@@ -85,7 +85,8 @@ export default {
     return {
       primaryNav: [
         { name: 'search', label: '站点搜索', icon: 'search' },
-        { name: 'favorites', label: '我的收藏', icon: 'star' }
+        { name: 'favorites', label: '我的收藏', icon: 'star' },
+        { name: 'trip', label: '出行助手', icon: 'map' }
       ]
     };
   },
