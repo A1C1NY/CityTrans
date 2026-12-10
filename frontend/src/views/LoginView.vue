@@ -100,7 +100,8 @@ export default {
       this.submitting = true;
       try {
         if (this.mode === 'login') {
-          await login(this.username, this.password);
+          const user = await login(this.username, this.password);
+          if (!user) return;
           await loadFavorites();
           notify('登录成功', 'success');
           const redirect = this.$route.query.redirect;
@@ -112,9 +113,7 @@ export default {
           this.password = '';
         }
       } catch (error) {
-        if (error.code === 'PASSWORD_INVALID') {
-          notify(error.message, 'warning');
-        }
+        // 请求错误已由 API 客户端提示。
       } finally {
         this.submitting = false;
       }

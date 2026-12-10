@@ -21,10 +21,10 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiRequest(endpoint, options = {}) {
-  const token = tokenProvider();
+export async function apiRequest(endpoint, { authenticated = true, ...options } = {}) {
+  const token = authenticated ? tokenProvider() : null;
   const headers = {
-    'Content-Type': 'application/json',
+    ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...options.headers
   };
@@ -53,7 +53,7 @@ export async function apiRequest(endpoint, options = {}) {
       message = `HTTP ${response.status}: ${response.statusText}`;
     }
 
-    if (response.status === 401) {
+    if (authenticated && response.status === 401) {
       unauthorizedHandler();
     }
 
@@ -63,7 +63,13 @@ export async function apiRequest(endpoint, options = {}) {
   }
 
   if (response.status === 204) return null;
-  return response.json();
+  try {
+    return await response.json();
+  } catch (error) {
+    const message = '服务器响应异常，请稍后重试';
+    notify(message, 'error');
+    throw new ApiError(message, 'INVALID_RESPONSE', response.status);
+  }
 }
 
 export async function login(username, password) {
@@ -71,18 +77,16 @@ export async function login(username, password) {
   formData.append('username', username);
   formData.append('password', password);
 
-  const response = await fetch(`${API_BASE_URL}/auth/login`, {
+  const data = await apiRequest('/auth/login', {
     method: 'POST',
-    body: formData
+    body: formData,
+    authenticated: false
   });
 
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new ApiError(
-      data.detail?.message || data.detail || '登录失败',
-      data.detail?.code,
-      response.status
-    );
+  if (typeof data?.access_token !== 'string' || !data.access_token) {
+    const message = '服务器响应异常，请稍后重试';
+    notify(message, 'error');
+    throw new ApiError(message, 'INVALID_RESPONSE');
   }
   return data;
 }

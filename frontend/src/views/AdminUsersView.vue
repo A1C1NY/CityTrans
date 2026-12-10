@@ -128,6 +128,7 @@
 import AppIcon from '../components/AppIcon.vue';
 import BaseModal from '../components/BaseModal.vue';
 import { apiRequest } from '../api/client';
+import { roleName } from '../stores/auth';
 import { notify } from '../stores/toast';
 
 export default {
@@ -212,11 +213,11 @@ export default {
     async changeRole(user, role) {
       if (role === user.role) return;
       try {
-        await apiRequest(`/admin/users/${user.id}`, {
+        const updated = await apiRequest(`/admin/users/${user.id}`, {
           method: 'PATCH',
           body: JSON.stringify({ role })
         });
-        notify('用户角色更新成功', 'success');
+        notify(`已将 ${updated.username}（ID ${updated.id}）的角色设为${roleName(updated.role)}`, 'success');
         await this.load();
       } catch (error) {
         // Reload to restore the server-side role after a rejected update.
