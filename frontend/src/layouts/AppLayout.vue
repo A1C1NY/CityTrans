@@ -55,11 +55,19 @@
 
       <div class="sidebar-footer">
         <div class="user-card">
-          <span class="avatar">{{ initial }}</span>
-          <span class="user-meta">
-            <strong>{{ user.username }}</strong>
-            <small>{{ roleLabel }}</small>
-          </span>
+          <button
+            class="user-card-main"
+            type="button"
+            title="查看账号信息"
+            @click="openProfile"
+          >
+            <span class="avatar">{{ initial }}</span>
+            <span class="user-meta">
+              <strong>{{ user.username }}</strong>
+              <small>{{ roleLabel }}</small>
+            </span>
+            <AppIcon name="chevron" :size="14" class="user-chevron" />
+          </button>
           <button class="icon-btn" title="退出登录" @click="handleLogout">
             <AppIcon name="logout" :size="16" />
           </button>
@@ -70,24 +78,152 @@
     <main class="main">
       <router-view />
     </main>
+
+    <BaseModal :visible="profile.visible" @close="closeProfile">
+      <template #header>
+        <h2 class="profile-title">账号信息</h2>
+      </template>
+
+      <div class="profile-body">
+        <section class="profile-summary">
+          <span class="avatar avatar-lg">{{ initial }}</span>
+          <div class="profile-identity">
+            <strong>{{ user.username }}</strong>
+            <span class="role-badge">{{ roleLabel }}</span>
+          </div>
+        </section>
+
+        <dl class="profile-meta">
+          <div>
+            <dt>用户 ID</dt>
+            <dd>{{ user.id || '—' }}</dd>
+          </div>
+          <div>
+            <dt>账号状态</dt>
+            <dd>{{ user.is_active === false ? '已停用' : '正常' }}</dd>
+          </div>
+          <div>
+            <dt>注册时间</dt>
+            <dd>{{ formatDate(user.created_at) }}</dd>
+          </div>
+        </dl>
+
+        <form class="profile-form" @submit.prevent="saveUsername">
+          <h3>修改用户名</h3>
+          <label class="field">
+            <span class="field-label">用户名</span>
+            <input
+              v-model.trim="profile.username"
+              class="input"
+              type="text"
+              autocomplete="username"
+              placeholder="3-64 个字符"
+              minlength="3"
+              maxlength="64"
+              required
+            />
+          </label>
+          <div class="form-actions">
+            <button
+              class="btn btn-primary btn-sm"
+              type="submit"
+              :disabled="profile.savingUsername"
+            >
+              <span v-if="profile.savingUsername" class="spinner spinner-light" />
+              {{ profile.savingUsername ? '保存中…' : '保存用户名' }}
+            </button>
+          </div>
+        </form>
+
+        <form class="profile-form" @submit.prevent="savePassword">
+          <h3>修改密码</h3>
+          <label class="field">
+            <span class="field-label">当前密码</span>
+            <input
+              v-model="profile.currentPassword"
+              class="input"
+              type="password"
+              autocomplete="current-password"
+              placeholder="请输入当前密码"
+              required
+            />
+          </label>
+          <label class="field">
+            <span class="field-label">新密码</span>
+            <input
+              v-model="profile.newPassword"
+              class="input"
+              type="password"
+              autocomplete="new-password"
+              placeholder="8-128 个字符"
+              minlength="8"
+              maxlength="128"
+              required
+            />
+          </label>
+          <label class="field">
+            <span class="field-label">确认新密码</span>
+            <input
+              v-model="profile.confirmPassword"
+              class="input"
+              type="password"
+              autocomplete="new-password"
+              placeholder="再次输入新密码"
+              minlength="8"
+              maxlength="128"
+              required
+            />
+          </label>
+          <div class="form-actions">
+            <button
+              class="btn btn-primary btn-sm"
+              type="submit"
+              :disabled="profile.savingPassword"
+            >
+              <span v-if="profile.savingPassword" class="spinner spinner-light" />
+              {{ profile.savingPassword ? '更新中…' : '更新密码' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </BaseModal>
   </div>
 </template>
 
 <script>
 import AppIcon from '../components/AppIcon.vue';
-import { authState, logout, roleName, isAnalyst, isAdmin } from '../stores/auth';
+import BaseModal from '../components/BaseModal.vue';
+import {
+  authState,
+  changePassword,
+  logout,
+  roleName,
+  updateProfile,
+  isAnalyst,
+  isAdmin
+} from '../stores/auth';
 import { resetFavorites } from '../stores/favorites';
+import { notify } from '../stores/toast';
 
 export default {
   name: 'AppLayout',
-  components: { AppIcon },
+  components: { AppIcon, BaseModal },
   data() {
     return {
       primaryNav: [
         { name: 'search', label: '站点搜索', icon: 'search' },
         { name: 'favorites', label: '我的收藏', icon: 'star' },
         { name: 'trip', label: '出行助手', icon: 'map' }
-      ]
+      ],
+      profile: {
+        visible: false,
+        username: '',
+        currentPassword: '',
+        newPassword: '',
+        confirmPassword: '',
+        savingUsername: false,
+        savingPassword: false
+      }
     };
   },
   computed: {
@@ -117,6 +253,80 @@ export default {
     }
   },
   methods: {
+    openProfile() {
+      this.profile = {
+        visible: true,
+        username: this.user.username || '',
+        currentPassword: '',
+        newPassword: '',
+        confirmPassword: '',
+        savingUsername: false,
+        savingPassword: false
+      };
+    },
+    closeProfile() {
+      this.profile.visible = false;
+      this.clearPasswordFields();
+    },
+    clearPasswordFields() {
+      this.profile.currentPassword = '';
+      this.profile.newPassword = '';
+      this.profile.confirmPassword = '';
+    },
+    formatDate(value) {
+      if (!value) return '—';
+      return new Date(value).toLocaleString('zh-CN');
+    },
+    async saveUsername() {
+      if (this.profile.savingUsername) return;
+      const username = this.profile.username.trim();
+      if (username.length < 3 || username.length > 64) {
+        notify('用户名需为 3-64 个字符', 'error');
+        return;
+      }
+      if (username === this.user.username) {
+        notify('用户名未做修改', 'info');
+        return;
+      }
+      this.profile.savingUsername = true;
+      try {
+        await updateProfile(username);
+        this.profile.username = this.user.username;
+        notify('用户名修改成功', 'success');
+      } catch (error) {
+        // 请求错误已由 API 客户端提示。
+      } finally {
+        this.profile.savingUsername = false;
+      }
+    },
+    async savePassword() {
+      if (this.profile.savingPassword) return;
+      if (!this.profile.currentPassword) {
+        notify('请输入当前密码', 'error');
+        return;
+      }
+      if (
+        this.profile.newPassword.length < 8 ||
+        this.profile.newPassword.length > 128
+      ) {
+        notify('新密码需为 8-128 个字符', 'error');
+        return;
+      }
+      if (this.profile.newPassword !== this.profile.confirmPassword) {
+        notify('两次输入的新密码不一致', 'error');
+        return;
+      }
+      this.profile.savingPassword = true;
+      try {
+        await changePassword(this.profile.currentPassword, this.profile.newPassword);
+        this.clearPasswordFields();
+        notify('密码修改成功', 'success');
+      } catch (error) {
+        // 请求错误已由 API 客户端提示。
+      } finally {
+        this.profile.savingPassword = false;
+      }
+    },
     handleLogout() {
       logout();
       resetFavorites();
@@ -232,10 +442,40 @@ export default {
 .user-card {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 8px;
+  gap: 6px;
+  padding: 6px;
   border-radius: var(--radius-sm);
   background: var(--ink-50);
+  transition: background-color 0.15s ease;
+}
+
+.user-card:hover {
+  background: var(--ink-100);
+}
+
+.user-card-main {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1;
+  min-width: 0;
+  padding: 2px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.user-card-main:focus-visible {
+  outline: 2px solid var(--blue-500);
+  outline-offset: 1px;
+}
+
+.user-chevron {
+  flex-shrink: 0;
+  color: var(--ink-400);
 }
 
 .avatar {
@@ -249,6 +489,12 @@ export default {
   color: var(--blue-700);
   font-size: 12.5px;
   font-weight: 600;
+}
+
+.avatar-lg {
+  width: 48px;
+  height: 48px;
+  font-size: 19px;
 }
 
 .user-meta {
@@ -289,6 +535,113 @@ export default {
 .icon-btn:hover {
   background: var(--white);
   color: var(--danger);
+}
+
+.profile-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink-900);
+}
+
+.profile-subtitle {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--ink-500);
+}
+
+.profile-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 18px;
+}
+
+.profile-summary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.profile-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.profile-identity strong {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ink-900);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.role-badge {
+  align-self: flex-start;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--blue-50);
+  color: var(--blue-700);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.profile-meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--ink-50);
+}
+
+.profile-meta dt {
+  font-size: 11.5px;
+  color: var(--ink-500);
+}
+
+.profile-meta dd {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-800);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--ink-200);
+}
+
+.profile-form h3 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-800);
+}
+
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.spinner-light {
+  border-color: rgba(255, 255, 255, 0.4);
+  border-top-color: var(--white);
+}
+
+@media (max-width: 520px) {
+  .profile-meta {
+    grid-template-columns: 1fr;
+  }
 }
 
 .main {

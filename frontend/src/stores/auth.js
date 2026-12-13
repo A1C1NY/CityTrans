@@ -56,6 +56,25 @@ export async function register(username, password) {
   });
 }
 
+export async function updateProfile(username) {
+  const user = await apiRequest('/auth/me', {
+    method: 'PATCH',
+    body: JSON.stringify({ username })
+  });
+  authState.user = user;
+  return user;
+}
+
+export async function changePassword(currentPassword, newPassword) {
+  return apiRequest('/auth/me/password', {
+    method: 'POST',
+    body: JSON.stringify({
+      current_password: currentPassword,
+      new_password: newPassword
+    })
+  });
+}
+
 export async function loadCurrentUser() {
   if (!authState.token) {
     authState.ready = true;

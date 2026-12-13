@@ -6,10 +6,19 @@ from typing import Any
 import pytest
 from fastapi import HTTPException
 
-from app.api.routes.auth import login, register
-from app.core.security import decode_access_token, verify_password
+from app.api.routes.auth import change_password, login, register, update_me
+from app.core.security import (
+    decode_access_token,
+    hash_password,
+    verify_password,
+)
 from app.models.account import User
-from app.schemas.auth import RegisterRequest, UserResponse
+from app.schemas.auth import (
+    PasswordChangeRequest,
+    ProfileUpdateRequest,
+    RegisterRequest,
+    UserResponse,
+)
 
 
 class _AuthSession:
@@ -100,3 +109,115 @@ def test_inactive_user_cannot_login() -> None:
 
     assert raised.value.status_code == 401
     assert raised.value.detail["code"] == "USER_INACTIVE"
+
+
+def test_update_me_renames_current_user() -> None:
+    user = User(
+        id=7,
+        username="old-name",
+        password_hash="hash",
+        role="passenger",
+        is_active=True,
+    )
+    session = _AuthSession()
+
+    updated = update_me(
+        ProfileUpdateRequest(username="  new-name  "),
+        session,  # type: ignore[arg-type]
+        user,
+    )
+
+    assert updated.username == "new-name"
+    assert session.commits == 1
+
+
+def test_update_me_rejects_existing_username() -> None:
+    user = User(
+        id=7,
+        username="old-name",
+        password_hash="hash",
+        role="passenger",
+        is_active=True,
+    )
+    session = _AuthSession(
+        User(id=8, username="taken-name", password_hash="hash")
+    )
+
+    with pytest.raises(HTTPException) as raised:
+        update_me(
+            ProfileUpdateRequest(username="taken-name"),
+            session,  # type: ignore[arg-type]
+            user,
+        )
+
+    assert raised.value.status_code == 409
+    assert raised.value.detail["code"] == "USERNAME_EXISTS"
+
+
+def test_update_me_keeps_username_when_unchanged() -> None:
+    user = User(
+        id=7,
+        username="same-name",
+        password_hash="hash",
+        role="passenger",
+        is_active=True,
+    )
+    session = _AuthSession()
+
+    update_me(
+        ProfileUpdateRequest(username="same-name"),
+        session,  # type: ignore[arg-type]
+        user,
+    )
+
+    assert user.username == "same-name"
+    assert session.commits == 0
+
+
+def test_change_password_replaces_hash() -> None:
+    user = User(
+        id=7,
+        username="passenger7",
+        password_hash=hash_password("old-secret-7"),
+        role="passenger",
+        is_active=True,
+    )
+    session = _AuthSession()
+
+    change_password(
+        PasswordChangeRequest(
+            current_password="old-secret-7",
+            new_password="new-secret-7",
+        ),
+        session,  # type: ignore[arg-type]
+        user,
+    )
+
+    assert verify_password("new-secret-7", user.password_hash)
+    assert not verify_password("old-secret-7", user.password_hash)
+    assert session.commits == 1
+
+
+def test_change_password_rejects_wrong_current_password() -> None:
+    user = User(
+        id=7,
+        username="passenger7",
+        password_hash=hash_password("old-secret-7"),
+        role="passenger",
+        is_active=True,
+    )
+    session = _AuthSession()
+
+    with pytest.raises(HTTPException) as raised:
+        change_password(
+            PasswordChangeRequest(
+                current_password="wrong-secret",
+                new_password="new-secret-7",
+            ),
+            session,  # type: ignore[arg-type]
+            user,
+        )
+
+    assert raised.value.status_code == 400
+    assert raised.value.detail["code"] == "PASSWORD_MISMATCH"
+    assert session.commits == 0

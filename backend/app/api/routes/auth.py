@@ -10,7 +10,13 @@ from sqlalchemy.exc import IntegrityError
 from app.api.dependencies import CurrentUser, SessionDep
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.account import User
-from app.schemas.auth import RegisterRequest, TokenResponse, UserResponse
+from app.schemas.auth import (
+    PasswordChangeRequest,
+    ProfileUpdateRequest,
+    RegisterRequest,
+    TokenResponse,
+    UserResponse,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -69,3 +75,54 @@ def login(
 @router.get("/me", response_model=UserResponse)
 def get_me(user: CurrentUser) -> User:
     return user
+
+
+@router.patch("/me", response_model=UserResponse, summary="修改当前用户的用户名")
+def update_me(
+    body: ProfileUpdateRequest,
+    session: SessionDep,
+    user: CurrentUser,
+) -> User:
+    if body.username == user.username:
+        return user
+
+    existing = session.scalar(
+        select(User).where(User.username == body.username, User.id != user.id)
+    )
+    if existing is not None:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "USERNAME_EXISTS", "message": "用户名已存在"},
+        )
+
+    user.username = body.username
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "USERNAME_EXISTS", "message": "用户名已存在"},
+        ) from exc
+    session.refresh(user)
+    return user
+
+
+@router.post(
+    "/me/password",
+    status_code=204,
+    summary="修改当前用户的密码",
+)
+def change_password(
+    body: PasswordChangeRequest,
+    session: SessionDep,
+    user: CurrentUser,
+) -> None:
+    if not verify_password(body.current_password, user.password_hash):
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "PASSWORD_MISMATCH", "message": "当前密码不正确"},
+        )
+
+    user.password_hash = hash_password(body.new_password)
+    session.commit()

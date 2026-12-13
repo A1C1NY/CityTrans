@@ -128,6 +128,32 @@ curl -i -X DELETE -H "$PASS_AUTH" "$BASE_URL/api/me/favorite-lines/$LINE_ID"
 
 添加/删除预期 HTTP `204` 且重复添加幂等；列表返回 `page/page_size/total/items`，停用对象不出现在列表；无效 ID 为 `404 NOT_FOUND`。
 
+### 1.7 修改自己的用户名和密码
+
+```bash
+export NEW_PASS_USER="${PASS_USER}_renamed"
+curl -sS -X PATCH -H "$PASS_AUTH" -H 'Content-Type: application/json' \
+  -d "{\"username\":\"$NEW_PASS_USER\"}" "$BASE_URL/api/auth/me"
+```
+
+预期 HTTP `200`，返回修改后的用户名；用户名与他人重复时返回 `409 USERNAME_EXISTS`，长度非法为 `422 INVALID_REQUEST`。修改用户名不会使当前令牌失效。
+
+```bash
+curl -i -X POST -H "$PASS_AUTH" -H 'Content-Type: application/json' \
+  -d '{"current_password":"passenger-password-123","new_password":"passenger-password-456"}' \
+  "$BASE_URL/api/auth/me/password"
+```
+
+预期 HTTP `204`。当前密码错误返回 `400 PASSWORD_MISMATCH`（刻意不使用 `401`，避免前端把改密失败误判为登录失效而自动退出）；新密码长度非法为 `422 PASSWORD_INVALID`。修改后用新用户名和新密码重新登录：
+
+```bash
+export PASS_USER="$NEW_PASS_USER"
+export PASS_PWD='passenger-password-456'
+export PASS_TOKEN=$(curl -sS -X POST "$BASE_URL/api/auth/login" -H 'Content-Type: application/x-www-form-urlencoded' \
+  --data-urlencode "username=$PASS_USER" --data-urlencode "password=$PASS_PWD" | jq -r .access_token)
+export PASS_AUTH="Authorization: Bearer $PASS_TOKEN"
+```
+
 ## 2. 分析师（analyst）
 
 先由管理员创建分析师（见 3.1），再登录：

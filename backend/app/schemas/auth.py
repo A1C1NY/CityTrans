@@ -21,6 +21,20 @@ class RegisterRequest(BaseModel):
         return value.strip() if isinstance(value, str) else value
 
 
+class ProfileUpdateRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=64)
+
+    @field_validator("username", mode="before")
+    @classmethod
+    def strip_username(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(min_length=8, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
 class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

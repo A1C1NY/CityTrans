@@ -68,7 +68,9 @@ async def validation_error(
         "password" in error.get("loc", ()) for error in exc.errors()
     )
     request_path = getattr(getattr(request, "url", None), "path", "")
-    if password_error and request_path.endswith("/auth/register"):
+    if password_error and request_path.endswith(
+        ("/auth/register", "/auth/me/password")
+    ):
         return JSONResponse(
             content={
                 "detail": {
