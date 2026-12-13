@@ -1,5 +1,5 @@
 <template>
-  <div class="auth-page">
+  <div class="auth-page" :style="{ backgroundImage: `url(${backgroundImage})` }">
     <div class="auth-card">
       <div class="auth-brand">
         <span class="brand-mark">
@@ -75,6 +75,7 @@
 
 <script>
 import AppIcon from '../components/AppIcon.vue';
+import loginBackground from '../assets/login.png';
 import { login, register } from '../stores/auth';
 import { notify } from '../stores/toast';
 import { loadFavorites } from '../stores/favorites';
@@ -82,6 +83,11 @@ import { loadFavorites } from '../stores/favorites';
 export default {
   name: 'LoginView',
   components: { AppIcon },
+  computed: {
+    backgroundImage() {
+      return loginBackground;
+    }
+  },
   data() {
     return {
       mode: 'login',
@@ -123,24 +129,37 @@ export default {
 </script>
 
 <style scoped>
-/* 纯白背景，后续可替换为图片 */
 .auth-page {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: 100vh;
   padding: 24px;
-  background: var(--white);
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+
+/* 压暗背景，保证表单内容可读 */
+.auth-page::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.22);
+  pointer-events: none;
 }
 
 .auth-card {
+  position: relative;
   width: 100%;
   max-width: 380px;
   padding: 34px 32px 28px;
-  border: 1px solid var(--ink-200);
+  border: 1px solid rgba(255, 255, 255, 0.6);
   border-radius: var(--radius-lg);
-  background: var(--white);
-  box-shadow: var(--shadow-sm);
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.24);
+  backdrop-filter: blur(6px);
 }
 
 .auth-brand {
