@@ -1,10 +1,7 @@
 <template>
   <div class="favorites-view">
     <div class="page-head">
-      <div>
-        <h1 class="page-title">我的收藏</h1>
-        <p class="page-subtitle">收藏的站点与线路会保存在账号下，随时快速打开</p>
-      </div>
+      <h1 class="page-title">我的收藏</h1>
       <button class="btn btn-secondary" :disabled="loading" @click="load">
         <AppIcon name="refresh" :size="15" />
         刷新

@@ -1,10 +1,7 @@
 <template>
   <div class="heatmap-view">
     <div class="page-head">
-      <div>
-        <h1 class="page-title">密度热力图</h1>
-        <p class="page-subtitle">按当前地图范围聚合站点或线路密度，缩放后自动刷新</p>
-      </div>
+      <h1 class="page-title">密度热力图</h1>
     </div>
 
     <section class="control-bar card">

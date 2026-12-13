@@ -1,10 +1,7 @@
 <template>
   <div class="analytics-view">
     <div class="page-head">
-      <div>
-        <h1 class="page-title">访问统计</h1>
-        <p class="page-subtitle">基于详情访问事件统计站点与线路热度，以及指定对象的时间分布</p>
-      </div>
+      <h1 class="page-title">访问统计</h1>
     </div>
 
     <div class="tabs">

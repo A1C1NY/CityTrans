@@ -1,10 +1,7 @@
 <template>
   <div class="trip-view">
     <div class="page-head">
-      <div>
-        <h1 class="page-title">出行助手</h1>
-        <p class="page-subtitle">查询周边步行半径内的公交站点与线路覆盖，辅助日常出行决策</p>
-      </div>
+      <h1 class="page-title">出行助手</h1>
     </div>
 
     <div class="tabs">

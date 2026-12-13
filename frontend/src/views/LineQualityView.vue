@@ -1,10 +1,7 @@
 <template>
   <div class="line-quality-view">
     <div class="page-head">
-      <div>
-        <h1 class="page-title">线网质量</h1>
-        <p class="page-subtitle">评估公交线网绕行效率、站距分布、分时段运力覆盖及供给属性结构</p>
-      </div>
+      <h1 class="page-title">线网质量</h1>
 
       <div class="head-filter card">
         <label class="field inline-field">

@@ -1,10 +1,7 @@
 <template>
   <div class="admin-view">
     <div class="page-head">
-      <div>
-        <h1 class="page-title">用户管理</h1>
-        <p class="page-subtitle">创建账号、调整角色与启用状态；后端始终是权限的最终判断</p>
-      </div>
+      <h1 class="page-title">用户管理</h1>
       <button class="btn btn-primary" @click="openCreate">
         <AppIcon name="plus" :size="15" />
         创建用户

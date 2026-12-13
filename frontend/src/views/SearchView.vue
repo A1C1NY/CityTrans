@@ -1,10 +1,7 @@
 <template>
   <div class="search-view">
     <div class="page-head">
-      <div>
-        <h1 class="page-title">站点搜索</h1>
-        <p class="page-subtitle">按站点或线路名称检索，数据优先来自本地库，缺失时自动从高德补全</p>
-      </div>
+      <h1 class="page-title">站点搜索</h1>
     </div>
 
     <section class="search-card card">

@@ -1,10 +1,7 @@
 <template>
   <div class="ingestion-view">
     <div class="page-head">
-      <div>
-        <h1 class="page-title">导入记录</h1>
-        <p class="page-subtitle">查看高德补数任务的执行结果与错误详情</p>
-      </div>
+      <h1 class="page-title">导入记录</h1>
       <button class="btn btn-secondary" :disabled="loading" @click="load">
         <AppIcon name="refresh" :size="15" />
         刷新
