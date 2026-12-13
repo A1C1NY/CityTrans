@@ -36,7 +36,9 @@
             class="input"
             type="text"
             autocomplete="username"
-            placeholder="请输入用户名"
+            :placeholder="mode === 'register' ? '3-64 个字符' : '请输入用户名'"
+            :minlength="mode === 'register' ? 3 : null"
+            maxlength="64"
             required
           />
         </label>
@@ -54,7 +56,7 @@
         </label>
 
         <p v-if="mode === 'register'" class="auth-hint">
-          密码长度需为 8-128 个字符。
+          用户名需为 3-64 个字符，密码长度需为 8-128 个字符。
         </p>
 
         <button class="btn btn-primary btn-block auth-submit" type="submit" :disabled="submitting">
@@ -103,6 +105,13 @@ export default {
     },
     async submit() {
       if (this.submitting) return;
+      if (this.mode === 'register') {
+        const username = this.username.trim();
+        if (username.length < 3 || username.length > 64) {
+          notify('用户名需为 3-64 个字符', 'error');
+          return;
+        }
+      }
       this.submitting = true;
       try {
         if (this.mode === 'login') {

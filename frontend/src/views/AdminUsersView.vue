@@ -94,7 +94,15 @@
       <form class="create-form" @submit.prevent="submitCreate">
         <label class="field">
           <span class="field-label">用户名</span>
-          <input v-model.trim="modal.username" class="input" type="text" placeholder="3-64 个字符" required />
+          <input
+            v-model.trim="modal.username"
+            class="input"
+            type="text"
+            placeholder="3-64 个字符"
+            minlength="3"
+            maxlength="64"
+            required
+          />
         </label>
         <label class="field">
           <span class="field-label">密码</span>
