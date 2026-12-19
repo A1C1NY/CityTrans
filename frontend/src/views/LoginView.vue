@@ -5,8 +5,8 @@
         <span class="brand-mark">
           <AppIcon name="bus" :size="22" />
         </span>
-        <h1>公交查询系统</h1>
-        <p>高德公交站点与线路查询分析</p>
+        <h1>CityTrans</h1>
+        <p>公交站点与线路查询分析</p>
       </div>
 
       <div class="auth-tabs">

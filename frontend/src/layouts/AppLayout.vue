@@ -6,8 +6,8 @@
           <AppIcon name="bus" :size="19" />
         </span>
         <span class="brand-text">
-          <strong>公交查询系统</strong>
-          <small>Amap Transit</small>
+          <strong>CityTrans</strong>
+          <small>公交站点与线路查询分析系统</small>
         </span>
       </div>
 
